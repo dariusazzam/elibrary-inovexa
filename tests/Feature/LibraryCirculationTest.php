@@ -86,7 +86,7 @@ class LibraryCirculationTest extends TestCase
 
     public function test_loan_circulation_flow(): void
     {
-        $response = $this->actingAs($this->admin)->post(route('loans.store'), [
+        $response = $this->actingAs($this->admin)->post(route('lend'), [
             'user_id' => $this->member->id,
             'copy_ids' => [$this->copy1->id],
         ]);
@@ -102,7 +102,7 @@ class LibraryCirculationTest extends TestCase
 
         $loan = Loan::where('user_id', $this->member->id)->first();
 
-        $returnResponse = $this->actingAs($this->admin)->post(route('returns.store'), [
+        $returnResponse = $this->actingAs($this->admin)->post(route('return', ['id' => $loan->id]), [
             'loan_id' => $loan->id,
             'payment_status' => 'tanpa_denda',
         ]);
@@ -120,7 +120,7 @@ class LibraryCirculationTest extends TestCase
     {
         SystemSetting::set('max_books_borrowed', 1);
 
-        $response = $this->actingAs($this->admin)->post(route('loans.store'), [
+        $response = $this->actingAs($this->admin)->post(route('lend'), [
             'user_id' => $this->member->id,
             'copy_ids' => [$this->copy1->id, $this->copy2->id],
         ]);
@@ -133,7 +133,7 @@ class LibraryCirculationTest extends TestCase
 
     public function test_reservation_requires_zero_available_copies(): void
     {
-        $response = $this->actingAs($this->member)->post(route('reservations.store'), [
+        $response = $this->actingAs($this->member)->post(route('reserve', ['id' => $this->book->id]), [
             'book_id' => $this->book->id,
         ]);
 
@@ -145,7 +145,7 @@ class LibraryCirculationTest extends TestCase
         $this->copy1->update(['is_available' => false]);
         $this->copy2->update(['is_available' => false]);
 
-        $successResponse = $this->actingAs($this->member)->post(route('reservations.store'), [
+        $successResponse = $this->actingAs($this->member)->post(route('reserve', ['id' => $this->book->id]), [
             'book_id' => $this->book->id,
         ]);
 
