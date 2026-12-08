@@ -1,14 +1,9 @@
 @php
-    $covers = [
-        1 => 'foto/laskar pelangi.jpeg',
-        2 => 'foto/Filosofi Teras.jpeg',
-        3 => 'foto/Sapiens Riwayat Singkat Umat Manusia.jpeg',
-        4 => 'foto/Metodologi Penelitian Kualitatif.jpeg',
-        5 => 'foto/Bumi Manusia.jpeg',
-        6 => 'foto/Iwan Kenrianto.jpg',
-        7 => 'foto/The Psychology of Money.jpeg',
-        8 => 'foto/Prinsip Desain Antarmuka Modern.jpeg',
-    ];
+    $covers = [];
+    foreach ($lib->books as $book) {
+        $file = $lib->coverFor($book);
+        $covers[$book['id']] = $file ? 'foto/'.$file : '';
+    }
     $featured = $catalogBooks[0] ?? null;
 @endphp
 

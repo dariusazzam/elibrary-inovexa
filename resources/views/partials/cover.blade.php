@@ -1,16 +1,7 @@
 @php
     $id = $b['id'] ?? 1;
-    $imgMap = [
-        1 => 'foto/laskar pelangi.jpeg',
-        2 => 'foto/Filosofi Teras.jpeg',
-        3 => 'foto/Sapiens Riwayat Singkat Umat Manusia.jpeg',
-        4 => 'foto/Metodologi Penelitian Kualitatif.jpeg',
-        5 => 'foto/Bumi Manusia.jpeg',
-        6 => 'foto/Iwan Kenrianto.jpg',
-        7 => 'foto/The Psychology of Money.jpeg',
-        8 => 'foto/Prinsip Desain Antarmuka Modern.jpeg',
-    ];
-    $img = $imgMap[$id] ?? null;
+    $cover = $lib->coverFor($b);
+    $img = $cover ? 'foto/'.$cover : null;
 @endphp
 
 <div class="cv" style="background:#faf8f5;color:#2c2419;border:1px solid #d9ccb2;padding:0;overflow:hidden">

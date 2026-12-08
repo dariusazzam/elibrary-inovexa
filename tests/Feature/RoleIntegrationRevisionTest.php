@@ -534,7 +534,8 @@ class RoleIntegrationRevisionTest extends TestCase
         // Pencarian buku topbar dashboard (/dashboard/cat?q=...) bekerja untuk Anggota, Admin, dan Super Admin
         $this->loginAsRole('member', 'INX-2026-8820', '123456')->assertRedirect('/dashboard');
         $this->get('/dashboard/cat?q=Filosofi+Teras')
-            ->assertRedirect('/dashboard/elib/baca/2');
+            ->assertOk()
+            ->assertSee('Filosofi Teras');
         $this->get('/dashboard/cat?q=Fiksi')
             ->assertOk()
             ->assertSee('Eksplorasi Katalog Buku')

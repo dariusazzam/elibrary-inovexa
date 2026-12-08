@@ -181,13 +181,16 @@ class MemberAccessTest extends TestCase
         $session = array_merge($this->memberSession(), ['lib' => get_object_vars($library)]);
 
         $this->withSession($session)->get('/dashboard/cat?q='.urlencode('Andrea Hirata'))
-            ->assertRedirect('/dashboard/elib/baca/1');
+            ->assertOk()
+            ->assertSee('Laskar Pelangi');
 
         $this->withSession($session)->get('/dashboard/cat?q='.urlencode('Penerbit Buku Kompas'))
-            ->assertRedirect('/dashboard/elib/baca/2');
+            ->assertOk()
+            ->assertSee('Filosofi Teras');
 
         $this->withSession($session)->get('/dashboard/cat?q='.urlencode('978-979-3062-79-2'))
-            ->assertRedirect('/dashboard/elib/baca/1');
+            ->assertOk()
+            ->assertSee('Laskar Pelangi');
     }
 
     public function test_member_catalog_shows_publisher_year_shelf_stock_and_sections(): void

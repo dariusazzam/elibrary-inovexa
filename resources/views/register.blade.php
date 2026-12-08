@@ -27,7 +27,7 @@
         <form method="POST" action="{{ route('register.post') }}" style="margin-top:10px">
             @csrf
 
-            <label for="name">Nama Lengkap (sesuai KTP)</label>
+            <label for="name">Nama Lengkap</label>
             <input class="in" id="name" name="name" value="{{ old('name') }}" placeholder="Contoh: Dewi Anggraini" required>
             @error('name')<div class="err">{{ $message }}</div>@enderror
 
