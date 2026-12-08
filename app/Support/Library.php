@@ -1373,19 +1373,73 @@ class Library
         return $d->day.' '.$bulan[$d->month].' '.$d->year;
     }
 
-    /** Nama berkas sampul koleksi berdasarkan ID buku. */
+    /** Daftar berkas gambar yang tersedia di folder foto. */
+    protected function coverFiles(): array
+    {
+        static $cache = null;
+
+        if ($cache !== null) {
+            return $cache;
+        }
+
+        $dir = public_path('foto');
+
+        if (! is_dir($dir)) {
+            $dir = base_path('foto');
+        }
+
+        if (! is_dir($dir)) {
+            return $cache = [];
+        }
+
+        $cache = array_values(array_filter(
+            array_diff(scandir($dir) ?: [], ['.', '..']),
+            fn (string $file): bool => is_file($dir.DIRECTORY_SEPARATOR.$file)
+                && preg_match('/\.(jpe?g|png|webp|gif)$/i', $file) === 1
+        ));
+
+        return $cache;
+    }
+
+    protected function normalizeCoverName(string $name): string
+    {
+        return preg_replace('/[^a-z0-9]/', '', strtolower($name)) ?? '';
+    }
+
+    /** Nama berkas sampul koleksi, dicocokkan dengan judul buku di folder foto. */
     public function coverFor(array $book): ?string
     {
-        return [
-            1 => 'laskar pelangi.jpeg',
-            2 => 'Filosofi Teras.jpeg',
-            3 => 'Sapiens Riwayat Singkat Umat Manusia.jpeg',
-            4 => 'Metodologi Penelitian Kualitatif.jpeg',
-            5 => 'Bumi Manusia.jpeg',
-            6 => 'bisnis onlain.jpeg',
-            7 => 'The Psychology of Money.jpeg',
-            8 => 'Prinsip Desain Antarmuka Modern.jpeg',
-        ][$book['id'] ?? 0] ?? null;
+        $title = $this->normalizeCoverName((string) ($book['t'] ?? ''));
+
+        if ($title === '') {
+            return null;
+        }
+
+        $aliases = [
+            'bisnisonlinerevolution' => 'Iwan Kenrianto.jpg',
+        ];
+
+        if (isset($aliases[$title])) {
+            return $aliases[$title];
+        }
+
+        $files = $this->coverFiles();
+
+        foreach ($files as $file) {
+            if ($this->normalizeCoverName(pathinfo($file, PATHINFO_FILENAME)) === $title) {
+                return $file;
+            }
+        }
+
+        foreach ($files as $file) {
+            $name = $this->normalizeCoverName(pathinfo($file, PATHINFO_FILENAME));
+
+            if (strlen($name) >= 5 && (str_contains($title, $name) || str_contains($name, $title))) {
+                return $file;
+            }
+        }
+
+        return null;
     }
 
     /** Kunci unik baris reservasi/denda: satu buku untuk satu anggota. */
@@ -3595,10 +3649,10 @@ class Library
     /**
      * Barcode 1D asli — Code 128 subset B, bisa dibaca pemindai/kamera.
      *
-     * @param  string  $code    teks yang disandikan
-     * @param  int     $scale   lebar satu modul dalam px (dipakai lebar total)
-     * @param  int     $height  tinggi bar dalam px
-     * @param  int     $moduleHeight  tinggi modul teks/quiet zone; 0 = tanpa teks
+     * @param  string  $code  teks yang disandikan
+     * @param  int  $scale  lebar satu modul dalam px (dipakai lebar total)
+     * @param  int  $height  tinggi bar dalam px
+     * @param  int  $moduleHeight  tinggi modul teks/quiet zone; 0 = tanpa teks
      */
     public function barcodeSvg(string $code, int $scale = 2, int $height = 46, int $moduleHeight = 0): string
     {

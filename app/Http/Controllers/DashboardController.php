@@ -11,6 +11,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Validation\Rule;
+use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class DashboardController extends Controller
@@ -97,10 +98,6 @@ class DashboardController extends Controller
                 usort($catalogBooks, fn (array $first, array $second): int => strcasecmp($first['t'], $second['t']));
             }
 
-            // Jika pencarian menghasilkan tepat satu buku, langsung buka buku tersebut.
-            if ($catalogQuery !== '' && count($catalogBooks) === 1) {
-                return redirect()->route('elib.read', ['id' => $catalogBooks[0]['id']]);
-            }
         }
 
         $catalogCategories = array_values(array_unique(array_map(fn (array $book): string => $book['c'], $lib->books)));
@@ -130,11 +127,34 @@ class DashboardController extends Controller
 
         abort_unless($b, 404);
 
+        $this->recordReadingHistory($lib, $b);
+
         $chapters = $lib->chapters($id);
         $currentChapterIndex = max(0, min((int) $request->query('bab', 1) - 1, count($chapters) - 1));
         $currentChapter = $chapters[$currentChapterIndex] ?? $chapters[0];
 
         return view('reader', compact('u', 'lib', 'b', 'chapters', 'currentChapterIndex', 'currentChapter'));
+    }
+
+    /** Simpan riwayat buku yang dibaca anggota pada sesi. */
+    protected function recordReadingHistory(Library $lib, array $book): void
+    {
+        if (! session('user')) {
+            return;
+        }
+
+        $history = session('member_read_history', []);
+
+        $history[$book['id']] = [
+            'id' => (int) $book['id'],
+            't' => $book['t'] ?? '',
+            'a' => $book['a'] ?? '',
+            'c' => $book['c'] ?? '',
+            'cover' => $lib->coverFor($book) ?? '',
+            'at' => now()->timestamp,
+        ];
+
+        session(['member_read_history' => $history]);
     }
 
     public function cancel(int $id)
@@ -581,7 +601,7 @@ class DashboardController extends Controller
     }
 
     /** Halaman cetak daftar ambil reservasi (untuk ditempel di meja/loker). */
-    public function printReservationPicks(): \Illuminate\View\View
+    public function printReservationPicks(): View
     {
         $lib = Library::load();
 
@@ -627,7 +647,7 @@ class DashboardController extends Controller
                 'nia' => $created['id'],
                 'nik' => $nik,
                 'category' => trim((string) ($data['category'] ?? '')) ?: 'Umum',
-                'reg_date' => \Carbon\Carbon::today()->translatedFormat('d F Y'),
+                'reg_date' => Carbon::today()->translatedFormat('d F Y'),
                 'source' => 'Pendaftaran loket',
             ]
         );
@@ -661,11 +681,11 @@ class DashboardController extends Controller
         $lib->save();
 
         return back()->with('toast', 'Masa berlaku kartu diperpanjang sampai '
-            .\Carbon\Carbon::parse($expires)->translatedFormat('d F Y').'.');
+            .Carbon::parse($expires)->translatedFormat('d F Y').'.');
     }
 
     /** Halaman cetak kartu anggota massal (dibuka di tab baru, lalu Ctrl+P). */
-    public function printMemberCards(): \Illuminate\View\View
+    public function printMemberCards(): View
     {
         $lib = Library::load();
         $members = array_values(array_filter(
@@ -676,7 +696,7 @@ class DashboardController extends Controller
         return view('members.card-print', [
             'lib' => $lib,
             'members' => $members,
-            'printedAt' => \Carbon\Carbon::now()->translatedFormat('d F Y, H:i').' WIB',
+            'printedAt' => Carbon::now()->translatedFormat('d F Y, H:i').' WIB',
             'printedBy' => session('user')['n'] ?? 'Petugas',
         ]);
     }
@@ -685,14 +705,14 @@ class DashboardController extends Controller
     public function exportMembersCsv(): StreamedResponse
     {
         $lib = Library::load();
-        $today = \Carbon\Carbon::today();
+        $today = Carbon::today();
 
         $rows = [['NIA', 'Nama', 'NIK', 'Kategori', 'Email', 'Telepon', 'Pinjaman Aktif', 'Denda (Rp)', 'Status', 'Masa Berlaku']];
         foreach ($lib->membersDirectory() as $m) {
             $rows[] = [
                 $m['id'], $m['name'], $m['nik'], $m['category'], $m['email'], $m['phone'],
                 $m['loans'], $m['fines'], $m['status'],
-                $m['expires'] ? \Carbon\Carbon::parse($m['expires'])->translatedFormat('d M Y') : '-',
+                $m['expires'] ? Carbon::parse($m['expires'])->translatedFormat('d M Y') : '-',
             ];
         }
 
@@ -767,7 +787,7 @@ class DashboardController extends Controller
     public function exportCollectionCsv(): StreamedResponse
     {
         $lib = Library::load();
-        $today = \Carbon\Carbon::today();
+        $today = Carbon::today();
 
         $rows = [['ID', 'Judul', 'Pengarang', 'Kategori', 'DDC', 'ISBN', 'Penerbit', 'Tahun', 'Rak', 'Eksemplar', 'Dipinjam', 'Tersedia']];
         foreach ($lib->collection() as $b) {
@@ -795,14 +815,14 @@ class DashboardController extends Controller
     }
 
     /** Halaman cetak label barcode massal untuk seluruh koleksi. */
-    public function printCollectionLabels(): \Illuminate\View\View
+    public function printCollectionLabels(): View
     {
         $lib = Library::load();
 
         return view('members.label-print', [
             'lib' => $lib,
             'books' => $lib->collection(),
-            'printedAt' => \Carbon\Carbon::now()->translatedFormat('d F Y, H:i').' WIB',
+            'printedAt' => Carbon::now()->translatedFormat('d F Y, H:i').' WIB',
             'printedBy' => session('user')['n'] ?? 'Petugas',
         ]);
     }

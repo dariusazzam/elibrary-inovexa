@@ -1,11 +1,27 @@
 @php
-    $books = [
-        ['id' => 5, 'cover' => 'foto/Bumi Manusia.jpeg', 'title' => 'Bumi Manusia', 'author' => 'Pramoedya A. Toer', 'format' => 'E-Book', 'rating' => '4.9'],
-        ['id' => 2, 'cover' => 'foto/Filosofi Teras.jpeg', 'title' => 'Filosofi Teras', 'author' => 'Henry Manampiring', 'format' => 'E-Book', 'rating' => '4.8'],
-        ['id' => 6, 'cover' => 'foto/Iwan Kenrianto.jpg', 'title' => 'Deep Work', 'author' => 'Cal Newport', 'format' => 'E-Book', 'rating' => '4.7'],
-        ['id' => 4, 'cover' => 'foto/Metodologi Penelitian Kualitatif.jpeg', 'title' => 'Metodologi Penelitian', 'author' => 'Prof. Dr. Sugiyono', 'format' => 'Repositori', 'rating' => '4.9'],
-        ['id' => 8, 'cover' => 'foto/Prinsip Desain Antarmuka Modern.jpeg', 'title' => 'Laut Bercerita', 'author' => 'Leila S. Chudori', 'format' => 'E-Book', 'rating' => '4.8'],
-    ];
+    $books = [];
+    foreach ($lib->books as $b) {
+        $cover = $lib->coverFor($b);
+        $books[] = [
+            'id' => $b['id'],
+            'cover' => $cover ? 'foto/'.$cover : '',
+            'title' => $b['t'],
+            'author' => $b['a'],
+            'format' => 'E-Book',
+            'rating' => '4.8',
+        ];
+    }
+
+    $readHistory = collect(session('member_read_history', []))
+        ->sortByDesc('at')
+        ->values()
+        ->map(function (array $h): array {
+            $h['cover_url'] = ! empty($h['cover']) ? asset('foto/'.$h['cover']) : '';
+            $h['read_at'] = \Illuminate\Support\Carbon::createFromTimestamp($h['at'] ?? 0)->translatedFormat('d M Y, H:i');
+
+            return $h;
+        })
+        ->all();
 @endphp
 
 <div class="elib-reference-page">
@@ -23,7 +39,7 @@
         <span style="cursor:pointer" onclick="switchElibTab(this, 'favorit')">Koleksi Favorit <b class="muted">12</b></span>
         <span style="cursor:pointer" onclick="switchElibTab(this, 'jurnal')">Jurnal &amp; Repositori</span>
         <span style="cursor:pointer" onclick="switchElibTab(this, 'audio')">Audiobook</span>
-        <span style="cursor:pointer" onclick="switchElibTab(this, 'selesai')">Riwayat Baca Selesai</span>
+        <span style="cursor:pointer" onclick="switchElibTab(this, 'selesai')">Riwayat Baca Selesai <b>{{ count($readHistory) }}</b></span>
     </nav>
 
     <div id="elibTabContent" style="margin-top:20px">
@@ -39,6 +55,7 @@
         play: '<polygon points="6 3 20 12 6 21 6 3"/>',
         'circle-check': '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>'
     };
+    const ELIB_HISTORY = @json($readHistory);
     function ic(name, fill) {
         return '<svg viewBox="0 0 24 24" fill="' + (fill ? 'currentColor' : 'none') + '" stroke="' +
             (fill ? 'none' : 'currentColor') + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ' +
@@ -56,7 +73,15 @@
         } else if(tabName === 'audio') {
             container.innerHTML = '<div style="padding:30px;background:#fff;border-radius:12px;border:1px solid #e2e8f0;text-align:center"><h3 style="margin-top:0">' + ic('headphones') + ' Audiobook Perpustakaan</h3><p style="color:#64748b">Dengarkan ringkasan dan pembacaan buku populer langsung dari peramban.</p><div style="margin-top:12px;background:#f1f5f9;padding:12px;border-radius:8px">' + ic('play') + ' Memutar: <b>Atomic Habits (Bab 3 - Hukum Pertama Perubahan Perilaku)</b> [05:42 / 45:10]</div></div>';
         } else if(tabName === 'selesai') {
-            container.innerHTML = '<div style="padding:30px;background:#fff;border-radius:12px;border:1px solid #e2e8f0;text-align:center"><h3 style="margin-top:0">' + ic('circle-check') + ' Riwayat Baca Selesai</h3><p style="color:#64748b">Anda telah menyelesaikan 18 judul buku sepanjang tahun 2026.</p></div>';
+            if(!ELIB_HISTORY.length) {
+                container.innerHTML = '<div style="padding:30px;background:#fff;border-radius:12px;border:1px solid #e2e8f0;text-align:center"><h3 style="margin-top:0">' + ic('circle-check') + ' Riwayat Baca Selesai</h3><p style="color:#64748b">Belum ada riwayat. Buka salah satu buku di rak bawah untuk mulai membaca.</p></div>';
+                return;
+            }
+            var items = ELIB_HISTORY.map(function(h){
+                var cover = h.cover_url ? '<div style="width:46px;height:62px;border-radius:6px;background:url(\'' + h.cover_url + '\') center/cover no-repeat;border:1px solid #e2e8f0;flex-shrink:0"></div>' : '';
+                return '<a href="/dashboard/elib/baca/' + h.id + '" style="display:flex;gap:12px;align-items:center;padding:12px;background:#f8fafc;border-radius:8px;border:1px solid #e2e8f0;text-align:left;text-decoration:none;color:inherit">' + cover + '<div><b>' + h.t + '</b><br><small style="color:#64748b">' + h.a + ' &bull; Dibaca ' + h.read_at + '</small></div></a>';
+            }).join('');
+            container.innerHTML = '<div style="padding:24px;background:#fff;border-radius:12px;border:1px solid #e2e8f0"><h3 style="margin-top:0">' + ic('circle-check') + ' Riwayat Baca Selesai (' + ELIB_HISTORY.length + ')</h3><p style="color:#64748b">Daftar buku yang pernah Anda baca.</p><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px;margin-top:16px">' + items + '</div></div>';
         } else {
             container.innerHTML = '';
             location.reload();
@@ -105,7 +130,7 @@
     </section>
 
     <section class="elib-popular-section">
-        <div class="elib-section-title"><div><h2>Eksplorasi Rekomendasi Terpopuler</h2><p>Koleksi terkurasi berdasarkan minat dan tren bacaan anggota perpustakaan.</p></div></div>
+        <div class="elib-section-title"><div><h2>Seluruh Koleksi E-Library ({{ count($books) }})</h2><p>Semua buku perpustakaan yang tersedia untuk dibaca secara digital.</p></div></div>
         <div class="elib-format-tabs"><b>Semua Format</b><span>E-Book (EPUB)</span><span>PDF Interaktif</span><span>Audiobook</span><span>Akses Bebas DRM</span><span>Terbitan 2026 Terbaru</span></div>
         <div class="elib-book-grid">
             @foreach($books as $book)
