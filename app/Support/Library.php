@@ -156,6 +156,27 @@ class Library
      */
     public array $resvMeta = [];
 
+    /**
+     * Progres baca e-library anggota, diindeks rowKey(buku, anggota).
+     * Baris: ['b' => int, 'm' => string, 'chapters' => int[], 'completed' => bool,
+     *        'completed_at' => ?int, 'verified' => bool, 'verified_by' => ?string,
+     *        'verified_at' => ?int, 'last_at' => int]
+     */
+    public array $readingProgress = [];
+
+    /**
+     * Pengajuan peminjaman mandiri anggota yang menunggu persetujuan petugas.
+     * Baris: ['id' => int, 'b' => int, 'w' => string, 'status' => 'pending', 'requested_at' => int]
+     */
+    public array $borrowRequests = [];
+
+    /**
+     * Riwayat denda yang sudah tercatat (keterlambatan & kerusakan) beserta kondisi eksemplar.
+     * Baris: ['id' => int, 'b' => int, 'w' => string, 'late_days' => int, 'late_fine' => int,
+     *        'damage_fine' => int, 'condition' => string, 'total' => int, 'at' => int]
+     */
+    public array $fineRecords = [];
+
     private static function dataFilePath(): string
     {
         return storage_path(app()->runningUnitTests() ? 'app/library_data_testing.json' : 'app/library_data.json');
@@ -1246,6 +1267,71 @@ class Library
         return max(0, $late) * ($this->cfg['fine'] ?? 1000);
     }
 
+    /** Denda kerusakan berdasarkan kondisi eksemplar saat dikembalikan. */
+    public function damageFineFor(?string $condition): int
+    {
+        return match ($condition) {
+            'rusak_berat' => (int) ($this->cfg['damage_fine_heavy'] ?? 75000),
+            'rusak', 'rusak_ringan' => (int) ($this->cfg['damage_fine'] ?? 25000),
+            default => 0,
+        };
+    }
+
+    /** Label kondisi pengembalian. */
+    public function conditionLabel(?string $condition): string
+    {
+        return match ($condition) {
+            'rusak_berat' => 'Rusak Berat',
+            'rusak', 'rusak_ringan' => 'Rusak Ringan',
+            default => 'Baik',
+        };
+    }
+
+    /** Catat riwayat denda pengembalian (keterlambatan dan/atau kerusakan). */
+    public function recordFine(array $data): void
+    {
+        $this->fineRecords[] = [
+            'id' => $this->nextFineRecordId(),
+            'b' => (int) ($data['b'] ?? 0),
+            'w' => (string) ($data['w'] ?? ''),
+            'late_days' => (int) ($data['late_days'] ?? 0),
+            'late_fine' => (int) ($data['late_fine'] ?? 0),
+            'damage_fine' => (int) ($data['damage_fine'] ?? 0),
+            'condition' => (string) ($data['condition'] ?? 'baik'),
+            'total' => (int) ($data['total'] ?? 0),
+            'at' => now()->timestamp,
+        ];
+    }
+
+    /** Riwayat denda milik satu anggota, terbaru lebih dahulu. */
+    public function fineRecordsFor(string $who): array
+    {
+        $rows = array_values(array_filter($this->fineRecords, fn (array $r): bool => ($r['w'] ?? '') === $who));
+
+        usort($rows, fn (array $first, array $second): int => ($second['at'] ?? 0) <=> ($first['at'] ?? 0));
+
+        return $rows;
+    }
+
+    /** Riwayat denda terbaru seluruh anggota (untuk petugas). */
+    public function recentFineRecords(int $limit = 20): array
+    {
+        $rows = $this->fineRecords;
+        usort($rows, fn (array $first, array $second): int => ($second['at'] ?? 0) <=> ($first['at'] ?? 0));
+
+        return array_slice($rows, 0, $limit);
+    }
+
+    protected function nextFineRecordId(): int
+    {
+        $max = 0;
+        foreach ($this->fineRecords as $record) {
+            $max = max($max, (int) ($record['id'] ?? 0));
+        }
+
+        return $max + 1;
+    }
+
     public function rp(int $n): string
     {
         return 'Rp '.number_format($n, 0, ',', '.');
@@ -1613,10 +1699,130 @@ class Library
     public function lend(string $who, int $bookId): string
     {
         $no = $this->nextTrxNo();
-        $this->loans[] = ['no' => $no, 'b' => $bookId, 'w' => $who, 'd' => $this->due($this->cfg['dur'])];
+        $this->loans[] = [
+            'id' => $this->nextLoanId(),
+            'no' => $no,
+            'code' => $no,
+            'b' => $bookId,
+            'w' => $who,
+            'd' => $this->due($this->cfg['dur']),
+            'borrowed_at' => $this->tanggalIndo(Carbon::today()->toDateString()),
+            'fine_waived' => false,
+        ];
         $this->loanSeq++;
 
         return $no;
+    }
+
+    // ---------------------------------------------------------------------
+    // Pengajuan peminjaman mandiri (perlu persetujuan petugas)
+    // ---------------------------------------------------------------------
+
+    /** Ajukan peminjaman mandiri; belum menjadi pinjaman sampai disetujui petugas. */
+    public function requestBorrow(string $who, int $bookId): array
+    {
+        $who = trim($who);
+        $book = $this->book($bookId);
+
+        if ($who === '' || ! $book) {
+            return ['ok' => false, 'message' => 'Buku tidak ditemukan.'];
+        }
+
+        if ($this->availableCopies($book) <= 0) {
+            return ['ok' => false, 'message' => 'Semua eksemplar "'.$book['t'].'" sedang dipinjam. Silakan ajukan reservasi.'];
+        }
+
+        foreach ($this->loans as $loan) {
+            if ((int) $loan['b'] === $bookId && ($loan['w'] ?? '') === $who) {
+                return ['ok' => false, 'message' => 'Anda sudah meminjam judul ini.'];
+            }
+        }
+
+        foreach ($this->borrowRequestsFor($who) as $request) {
+            if ((int) $request['b'] === $bookId) {
+                return ['ok' => false, 'message' => 'Pengajuan "'.$book['t'].'" sedang menunggu persetujuan petugas.'];
+            }
+        }
+
+        $limit = $this->quota($who)['limit'];
+        if ($this->activeLoanCount($who) + count($this->borrowRequestsFor($who)) >= $limit) {
+            return ['ok' => false, 'message' => 'Kuota peminjaman Anda sudah penuh ('.$limit.' buku).'];
+        }
+
+        $this->borrowRequests[] = [
+            'id' => $this->nextBorrowRequestId(),
+            'b' => $bookId,
+            'w' => $who,
+            'status' => 'pending',
+            'requested_at' => now()->timestamp,
+        ];
+
+        return ['ok' => true, 'message' => 'Pengajuan peminjaman "'.$book['t'].'" dikirim. Menunggu persetujuan petugas.'];
+    }
+
+    /** Pengajuan peminjaman anggota yang masih menunggu persetujuan. */
+    public function borrowRequestsFor(string $who): array
+    {
+        return array_values(array_filter($this->borrowRequests, fn (array $r): bool => ($r['w'] ?? '') === $who && ($r['status'] ?? 'pending') === 'pending'));
+    }
+
+    /** Semua pengajuan peminjaman yang menunggu persetujuan petugas. */
+    public function pendingBorrowRequests(): array
+    {
+        $rows = array_values(array_filter($this->borrowRequests, fn (array $r): bool => ($r['status'] ?? 'pending') === 'pending'));
+
+        usort($rows, fn (array $first, array $second): int => ($first['requested_at'] ?? 0) <=> ($second['requested_at'] ?? 0));
+
+        return $rows;
+    }
+
+    /** Setujui pengajuan: ubah menjadi pinjaman aktif. */
+    public function approveBorrowRequest(int $requestId, string $admin): bool
+    {
+        foreach ($this->borrowRequests as $index => $request) {
+            if ((int) ($request['id'] ?? 0) !== $requestId || ($request['status'] ?? 'pending') !== 'pending') {
+                continue;
+            }
+
+            $this->lend((string) $request['w'], (int) $request['b']);
+            unset($this->borrowRequests[$index]);
+            $this->borrowRequests = array_values($this->borrowRequests);
+
+            $this->logAudit('Sirkulasi', $admin, 'Persetujuan Peminjaman', 'Menyetujui pengajuan pinjam "'.$request['w'].'" untuk buku #'.$request['b'].'.');
+
+            return true;
+        }
+
+        return false;
+    }
+
+    /** Tolak pengajuan peminjaman. */
+    public function rejectBorrowRequest(int $requestId, string $admin): bool
+    {
+        foreach ($this->borrowRequests as $index => $request) {
+            if ((int) ($request['id'] ?? 0) !== $requestId || ($request['status'] ?? 'pending') !== 'pending') {
+                continue;
+            }
+
+            unset($this->borrowRequests[$index]);
+            $this->borrowRequests = array_values($this->borrowRequests);
+
+            $this->logAudit('Sirkulasi', $admin, 'Penolakan Peminjaman', 'Menolak pengajuan pinjam "'.$request['w'].'" untuk buku #'.$request['b'].'.', 'warning');
+
+            return true;
+        }
+
+        return false;
+    }
+
+    protected function nextBorrowRequestId(): int
+    {
+        $max = 0;
+        foreach ($this->borrowRequests as $request) {
+            $max = max($max, (int) ($request['id'] ?? 0));
+        }
+
+        return $max + 1;
     }
 
     /**
@@ -1628,7 +1834,7 @@ class Library
      *
      * @return int denda (Rp) yang harus dibayar, 0 bila tidak ada pinjaman cocok
      */
-    public function giveBack(int $bookId, ?string $who = null): int
+    public function giveBack(int $bookId, ?string $who = null, string $condition = 'baik'): int
     {
         $target = null;
         foreach ($this->loans as $index => $l) {
@@ -1647,7 +1853,9 @@ class Library
         }
 
         $loan = $this->loans[$target];
-        $fine = $this->fine($loan);
+        $lateFine = $this->fine($loan);
+        $damageFine = $this->damageFineFor($condition);
+        $fine = $lateFine + $damageFine;
 
         // Ada anggota lain yang masih meminjam judul yang sama? Kalau ya, penanda
         // loker/denda milik peminjam ini saja yang dibersihkan.
@@ -1658,7 +1866,20 @@ class Library
         unset($this->extensions[$this->rowKey($bookId, $loan['w'])]);
 
         $book = $this->book($bookId);
-        $this->logAudit('Sirkulasi', 'Admin / Petugas', 'Pengembalian Buku', 'Pengembalian buku "'.($book['t'] ?? 'Buku').'" oleh '.$who.($fine ? ' dengan denda '.$this->rp($fine) : ' (Tepat Waktu)'));
+
+        if ($fine > 0 || $damageFine > 0) {
+            $this->recordFine([
+                'b' => $bookId,
+                'w' => $loan['w'],
+                'late_days' => max(0, intdiv(Carbon::today()->timestamp - Carbon::parse($loan['d'])->startOfDay()->timestamp, 86400)),
+                'late_fine' => $lateFine,
+                'damage_fine' => $damageFine,
+                'condition' => $condition,
+                'total' => $fine,
+            ]);
+        }
+
+        $this->logAudit('Sirkulasi', 'Admin / Petugas', 'Pengembalian Buku', 'Pengembalian buku "'.($book['t'] ?? 'Buku').'" oleh '.($loan['w'] ?? $who).($fine ? ' dengan denda '.$this->rp($fine).' (kondisi: '.$this->conditionLabel($condition).')' : ' (Tepat Waktu, kondisi: '.$this->conditionLabel($condition).')'));
 
         return $fine;
     }
@@ -1669,7 +1890,7 @@ class Library
      *
      * @return array{fine:int, who:string, ok:bool}
      */
-    public function returnNow(int $bookId, string $who, string $method = 'Tunai'): array
+    public function returnNow(int $bookId, string $who, string $method = 'Tunai', string $condition = 'baik'): array
     {
         // Catat dulu supaya denda dihitung dari jatuh tempo pinjaman tersebut.
         $due = null;
@@ -1680,7 +1901,7 @@ class Library
             }
         }
 
-        $fine = $this->giveBack($bookId, $who);
+        $fine = $this->giveBack($bookId, $who, $condition);
         if ($fine > 0) {
             $this->markFinePaid($bookId, $who, $method);
         }
@@ -2703,16 +2924,27 @@ class Library
      *
      * @return array{ok:bool, message:string, fine:int}
      */
-    public function verifyDrop(int $bookId, string $who, string $method = 'Tunai'): array
+    public function verifyDrop(int $bookId, string $who, string $method = 'Tunai', string $condition = 'baik'): array
     {
         foreach ($this->dropBox as $i => $item) {
             if ($item['b'] !== $bookId || $item['w'] !== $who) {
                 continue;
             }
             $book = $this->book($bookId);
-            $fine = (int) ($item['fine'] ?? 0);
+            $lateFine = (int) ($item['fine'] ?? 0);
+            $damageFine = $this->damageFineFor($condition);
+            $fine = $lateFine + $damageFine;
             if ($fine > 0) {
                 $this->markFinePaid($bookId, $who, $method);
+                $this->recordFine([
+                    'b' => $bookId,
+                    'w' => $who,
+                    'late_days' => 0,
+                    'late_fine' => $lateFine,
+                    'damage_fine' => $damageFine,
+                    'condition' => $condition,
+                    'total' => $fine,
+                ]);
             }
             unset($this->dropBox[$i]);
             $this->dropBox = array_values($this->dropBox);
@@ -3585,6 +3817,127 @@ class Library
             ['n' => 2, 'title' => 'Inti Pembahasan', 'minutes' => 7, 'body' => "Pada bagian inti, {$a} menyusun argumen secara bertahap: dimulai dari definisi istilah kunci, kemudian konteks historisnya, lalu contoh penerapannya. Setiap sub-bab ditutup dengan ringkasan tiga poin. Pembaca dapat memanfaatkan navigasi bab di panel samping untuk melompat antar bagian tanpa kehilangan urutan logika penulis."],
             ['n' => 3, 'title' => 'Kesimpulan & Refleksi', 'minutes' => 5, 'body' => "Kesimpulan merajut kembali benang merah {$c} yang menjadi dasar buku ini. {$a} mengajak pembaca merefleksikan bagaimana gagasan tersebut relevan dengan kehidupan sehari-hari warga kota. Bagian akhir memuat daftar bacaan lanjutan yang tersedia di katalog perpustakaan Inovexa dan dapat Anda reservasi langsung dari menu Katalog."],
         ];
+    }
+
+    /**
+     * Catat satu bab yang selesai dibuka anggota.
+     * Progress dihitung dari jumlah bab yang sudah dibuka; buku menjadi 100%
+     * (completed) ketika seluruh bab telah dibuka.
+     *
+     * @return array<string, mixed>
+     */
+    public function markChapterRead(int $bookId, string $member, int $chapterNumber, int $totalChapters): array
+    {
+        $book = $this->book($bookId);
+        if (! $book || $member === '') {
+            return [];
+        }
+
+        $key = $this->rowKey($bookId, $member);
+        $entry = $this->readingProgress[$key] ?? [
+            'b' => $bookId,
+            'm' => $member,
+            'chapters' => [],
+            'completed' => false,
+            'completed_at' => null,
+            'verified' => false,
+            'verified_by' => null,
+            'verified_at' => null,
+            'last_at' => 0,
+        ];
+
+        $chapters = array_map('intval', $entry['chapters'] ?? []);
+        if ($chapterNumber > 0 && ! in_array($chapterNumber, $chapters, true)) {
+            $chapters[] = $chapterNumber;
+        }
+        sort($chapters);
+
+        $entry['chapters'] = $chapters;
+        $entry['last_at'] = now()->timestamp;
+
+        if ($totalChapters > 0 && count($chapters) >= $totalChapters) {
+            $entry['completed'] = true;
+            $entry['completed_at'] = $entry['completed_at'] ?? now()->timestamp;
+        }
+
+        $this->readingProgress[$key] = $entry;
+
+        return $entry;
+    }
+
+    /** Persentase progres baca (0-100) anggota untuk sebuah buku. */
+    public function progressPercent(int $bookId, string $member): int
+    {
+        $entry = $this->readingProgress[$this->rowKey($bookId, $member)] ?? null;
+        if (! $entry) {
+            return 0;
+        }
+
+        if (! empty($entry['completed'])) {
+            return 100;
+        }
+
+        $total = count($this->chapters($bookId));
+        if ($total === 0) {
+            return 0;
+        }
+
+        $read = count(array_unique(array_map('intval', $entry['chapters'] ?? [])));
+
+        return (int) min(100, (int) round($read / $total * 100));
+    }
+
+    /** Daftar nomor bab yang sudah dibuka anggota untuk sebuah buku. */
+    public function readChapters(int $bookId, string $member): array
+    {
+        $entry = $this->readingProgress[$this->rowKey($bookId, $member)] ?? null;
+
+        return array_map('intval', $entry['chapters'] ?? []);
+    }
+
+    /** Semua progres baca milik seorang anggota, terbaru lebih dulu. */
+    public function readingsFor(string $member): array
+    {
+        $rows = [];
+        foreach ($this->readingProgress as $key => $entry) {
+            if (($entry['m'] ?? null) === $member) {
+                $rows[] = $entry + ['key' => $key];
+            }
+        }
+
+        usort($rows, fn (array $first, array $second): int => ($second['last_at'] ?? 0) <=> ($first['last_at'] ?? 0));
+
+        return $rows;
+    }
+
+    /** Semua bacaan yang sudah tuntas (100%) untuk diverifikasi admin. */
+    public function completedReadings(): array
+    {
+        $rows = [];
+        foreach ($this->readingProgress as $key => $entry) {
+            if (! empty($entry['completed'])) {
+                $rows[] = $entry + ['key' => $key];
+            }
+        }
+
+        usort($rows, fn (array $first, array $second): int => ($second['completed_at'] ?? 0) <=> ($first['completed_at'] ?? 0));
+
+        return $rows;
+    }
+
+    /** Tandai penyelesaian baca anggota sebagai terverifikasi oleh admin. */
+    public function verifyReading(int $bookId, string $member, string $verifier): bool
+    {
+        $key = $this->rowKey($bookId, $member);
+        if (! isset($this->readingProgress[$key]) || empty($this->readingProgress[$key]['completed'])) {
+            return false;
+        }
+
+        $this->readingProgress[$key]['verified'] = true;
+        $this->readingProgress[$key]['verified_by'] = $verifier;
+        $this->readingProgress[$key]['verified_at'] = now()->timestamp;
+
+        return true;
     }
 
     public function notifications(array $u): array

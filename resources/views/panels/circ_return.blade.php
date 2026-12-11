@@ -39,6 +39,58 @@
         </div>
     </div>
 
+    @php
+        $pendingBorrow = $lib->pendingBorrowRequests();
+    @endphp
+
+    @if(!empty($pendingBorrow))
+    <section style="background:#fff;border:1px solid var(--ln);border-left:4px solid #d97706;border-radius:10px;padding:16px 18px;margin-bottom:18px">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+            <div>
+                <h3 style="margin:0;font-size:15px;font-weight:700;display:flex;align-items:center;gap:8px"><x-icon name="clock"/> Pengajuan Peminjaman Mandiri — Perlu Persetujuan</h3>
+                <span style="font-size:11.5px;color:var(--m)">Setujui pengajuan agar buku langsung tampil di dashboard anggota. Tolak bila stok/berkas tidak memenuhi syarat.</span>
+            </div>
+            <span class="pill" style="background:#fef3e7;color:#b45309;font-weight:700">{{ count($pendingBorrow) }} menunggu</span>
+        </div>
+        <div style="overflow-x:auto;margin-top:12px">
+            <table style="width:100%;border-collapse:collapse;font-size:12.5px">
+                <thead>
+                    <tr style="text-align:left;color:var(--m)">
+                        <th style="padding:8px 10px;border-bottom:1px solid var(--ln)">ANGGOTA</th>
+                        <th style="padding:8px 10px;border-bottom:1px solid var(--ln)">JUDUL BUKU</th>
+                        <th style="padding:8px 10px;border-bottom:1px solid var(--ln)">WAKTU PENGAJUAN</th>
+                        <th style="padding:8px 10px;border-bottom:1px solid var(--ln)">AKSI</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach($pendingBorrow as $req)
+                        @php
+                            $reqBook = $lib->book((int) $req['b']);
+                        @endphp
+                        <tr>
+                            <td style="padding:8px 10px;border-bottom:1px solid var(--ln)"><b>{{ $req['w'] }}</b></td>
+                            <td style="padding:8px 10px;border-bottom:1px solid var(--ln)">{{ $reqBook['t'] ?? ('Buku #'.$req['b']) }}<br><small style="color:var(--m)">{{ $reqBook['a'] ?? '' }}</small></td>
+                            <td style="padding:8px 10px;border-bottom:1px solid var(--ln)">{{ \Illuminate\Support\Carbon::createFromTimestamp($req['requested_at'] ?? 0)->translatedFormat('d M Y, H:i') }}</td>
+                            <td style="padding:8px 10px;border-bottom:1px solid var(--ln)">
+                                <div style="display:flex;gap:6px;flex-wrap:wrap">
+                                    <form method="POST" action="{{ route('loan.approve', $req['id']) }}" onsubmit="return confirm('Setujui pengajuan peminjaman ini?')">
+                                        @csrf
+                                        <button type="submit" class="btn" style="font-size:11px;padding:6px 12px;background:#153223;display:inline-flex;align-items:center;gap:4px"><x-icon name="check"/> Setujui</button>
+                                    </form>
+                                    <form method="POST" action="{{ route('loan.reject', $req['id']) }}" onsubmit="return confirm('Tolak pengajuan peminjaman ini?')">
+                                        @csrf
+                                        <button type="submit" class="btn ghost" style="font-size:11px;padding:6px 12px">Tolak</button>
+                                    </form>
+                                </div>
+                            </td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        </div>
+    </section>
+    @endif
+
     <!-- Statistik -->
     <div class="circulation-management-stats" style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:18px">
         <div style="background:#fff;border:1px solid var(--ln);border-radius:10px;padding:14px;position:relative">
@@ -384,6 +436,14 @@
                     @endforeach
                 </select>
             </div>
+            <div class="modal-field">
+                <label class="modal-label" for="kiosk-condition">Kondisi Buku (untuk pengembalian)</label>
+                <select class="modal-select" name="condition" id="kiosk-condition">
+                    <option value="baik">Baik — tanpa denda kerusakan</option>
+                    <option value="rusak_ringan">Rusak Ringan — denda Rp 25.000</option>
+                    <option value="rusak_berat">Rusak Berat — denda Rp 75.000</option>
+                </select>
+            </div>
             <div id="kiosk-note" style="background:#f9fafb;border:1px solid var(--ln);border-radius:8px;padding:10px;font-size:11.5px;color:var(--m);margin-bottom:14px">Pilih anggota untuk melihat kuota peminjaman.</div>
             <div class="modal-footer" style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
                 <button type="button" class="modal-btn-ghost" onclick="closeModal('kiosk-modal')" style="background:#f3f4f6;border:1px solid var(--ln);color:var(--t);padding:9px 14px;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer">Tutup</button>
@@ -420,11 +480,16 @@
                                 <br><small style="color:#dc2626">Denda {{ $lib->rp((int) $item['fine']) }}</small>
                             @endif
                         </div>
-                        <form method="POST" action="{{ route('circ.dropbox.verify') }}" style="flex-shrink:0">
+                        <form method="POST" action="{{ route('circ.dropbox.verify') }}" style="flex-shrink:0;display:flex;gap:6px;align-items:center">
                             @csrf
                             <input type="hidden" name="b" value="{{ $item['b'] }}">
                             <input type="hidden" name="w" value="{{ $item['w'] }}">
                             <input type="hidden" name="method" value="Tunai">
+                            <select name="condition" style="border:1px solid var(--ln);border-radius:7px;font-size:11px;padding:6px 8px">
+                                <option value="baik">Baik</option>
+                                <option value="rusak_ringan">Rusak ringan (+Rp25rb)</option>
+                                <option value="rusak_berat">Rusak berat (+Rp75rb)</option>
+                            </select>
                             <button type="submit" style="background:#153223;color:#fff;border:none;padding:7px 12px;border-radius:7px;font-size:11px;font-weight:700;cursor:pointer">Verifikasi</button>
                         </form>
                     </div>

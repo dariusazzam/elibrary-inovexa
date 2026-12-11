@@ -894,7 +894,7 @@
             <button class="modal-close" type="button" onclick="closeModal('ret-modal')"><x-icon name="x"/></button>
             <div class="lbl">MEJA SIRKULASI • PENGEMBALIAN</div>
             <h2 style="margin:4px 0 6px">Pengembalian Cepat</h2>
-            <p style="color:var(--m);font-size:12px;line-height:1.5;margin:0 0 16px">Pilih buku yang dikembalikan. Denda keterlambatan dihitung otomatis sesuai tarif berjalan.</p>
+            <p style="color:var(--m);font-size:12px;line-height:1.5;margin:0 0 16px">Pilih buku yang dikembalikan dan kondisinya. Denda keterlambatan dihitung otomatis, ditambah denda kerusakan bila buku dikembalikan rusak.</p>
             @php $activeLoans = array_values(array_filter($lib->loans, fn ($l) => $lib->book($l['b']))); @endphp
             @if($activeLoans)
                 <form method="POST" action="{{ route('return', ['id' => '__ID__']) }}" onsubmit="this.action = this.action.replace('__ID__', this.b.value)">
@@ -910,6 +910,14 @@
                                 @endphp
                                 <option value="{{ $loan['b'] }}">{{ $bk['t'] }} — {{ $loan['w'] }}{{ $denda > 0 ? ' (denda '.$lib->rp($denda).')' : '' }}</option>
                             @endforeach
+                        </select>
+                    </div>
+                    <div class="modal-field">
+                        <label>Kondisi Buku saat Dikembalikan <span style="color:#dc2626">*</span></label>
+                        <select class="modal-select" name="condition" required>
+                            <option value="baik">Baik — tanpa denda kerusakan</option>
+                            <option value="rusak_ringan">Rusak Ringan — denda Rp 25.000</option>
+                            <option value="rusak_berat">Rusak Berat — denda Rp 75.000</option>
                         </select>
                     </div>
                     <div class="super-modal-footer">

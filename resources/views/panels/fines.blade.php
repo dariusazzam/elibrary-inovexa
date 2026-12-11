@@ -26,6 +26,42 @@
             </div>
         </div>
 
+        @php
+            $recentFines = $lib->recentFineRecords(8);
+        @endphp
+        @if(!empty($recentFines))
+        <div style="background:#fff;border:1px solid var(--ln);border-radius:10px;padding:14px 16px;margin-bottom:18px">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+                <b style="font-size:13px">Riwayat Denda Terbaru — Keterlambatan &amp; Kerusakan</b>
+                <span style="font-size:11px;color:var(--m)">{{ count($recentFines) }} transaksi terakhir</span>
+            </div>
+            <div style="overflow-x:auto">
+                <table style="width:100%;border-collapse:collapse;font-size:12px">
+                    <tr style="text-align:left;color:var(--m)">
+                        <th style="padding:6px 8px;border-bottom:1px solid var(--ln)">TANGGAL</th>
+                        <th style="padding:6px 8px;border-bottom:1px solid var(--ln)">ANGGOTA</th>
+                        <th style="padding:6px 8px;border-bottom:1px solid var(--ln)">BUKU</th>
+                        <th style="padding:6px 8px;border-bottom:1px solid var(--ln)">JENIS DENDA</th>
+                        <th style="padding:6px 8px;border-bottom:1px solid var(--ln);text-align:right">NOMINAL</th>
+                    </tr>
+                    @foreach($recentFines as $rec)
+                        @php $recBook = $lib->book((int) $rec['b']); @endphp
+                        <tr>
+                            <td style="padding:6px 8px;border-bottom:1px solid #f1f5f9">{{ \Illuminate\Support\Carbon::createFromTimestamp($rec['at'] ?? 0)->translatedFormat('d M Y, H:i') }}</td>
+                            <td style="padding:6px 8px;border-bottom:1px solid #f1f5f9"><b>{{ $rec['w'] }}</b></td>
+                            <td style="padding:6px 8px;border-bottom:1px solid #f1f5f9">{{ $recBook['t'] ?? ('#'.$rec['b']) }}</td>
+                            <td style="padding:6px 8px;border-bottom:1px solid #f1f5f9">
+                                @if((int) ($rec['late_fine'] ?? 0) > 0)<span class="pill" style="background:#fee2e2;color:#b91c1c">Terlambat {{ (int) $rec['late_days'] }} hari</span> @endif
+                                @if((int) ($rec['damage_fine'] ?? 0) > 0)<span class="pill" style="background:#fef3e7;color:#b45309">Rusak ({{ $lib->conditionLabel($rec['condition'] ?? '') }})</span>@endif
+                            </td>
+                            <td style="padding:6px 8px;border-bottom:1px solid #f1f5f9;text-align:right"><b>{{ $lib->rp((int) $rec['total']) }}</b></td>
+                        </tr>
+                    @endforeach
+                </table>
+            </div>
+        </div>
+        @endif
+
         <!-- Top Stats Grid -->
         <div class="circulation-management-stats" style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:18px">
             <div style="background:#fff;border:1px solid var(--ln);border-radius:10px;padding:14px;position:relative">

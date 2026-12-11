@@ -40,6 +40,7 @@ Route::middleware(EnsureRole::class.':member,admin,super')->group(function () {
 Route::middleware(EnsureRole::class.':member')->group(function () {
     Route::delete('/reservasi/{id}', [DashboardController::class, 'cancel'])->whereNumber('id')->name('reserve.cancel');
     Route::post('/peminjaman/{id}/perpanjang', [DashboardController::class, 'renewLoan'])->whereNumber('id')->name('loan.renew');
+    Route::post('/peminjaman/pinjam/{id}', [DashboardController::class, 'selfBorrow'])->whereNumber('id')->name('loan.self');
     Route::post('/dashboard/profil', [DashboardController::class, 'updateProfile'])->name('profile.update');
 });
 
@@ -55,6 +56,8 @@ Route::middleware(EnsureRole::class.':admin,super')->group(function () {
     Route::post('/koleksi-digital/impor', [DigitalCollectionController::class, 'import'])->name('digital-collections.import');
     Route::post('/notifikasi/broadcast', [DigitalCollectionController::class, 'broadcast'])->name('notifications.broadcast');
 
+    Route::post('/elibrary/verifikasi-baca', [DashboardController::class, 'verifyReading'])->name('reading.verify');
+
     Route::post('/laporan/kop', [ReportConsoleController::class, 'saveLetterhead'])->name('reports.letterhead');
     Route::post('/laporan/jadwal', [ReportConsoleController::class, 'storeSchedule'])->name('reports.schedule.store');
     Route::delete('/laporan/jadwal/{index}', [ReportConsoleController::class, 'destroySchedule'])->whereNumber('index')->name('reports.schedule.destroy');
@@ -63,6 +66,8 @@ Route::middleware(EnsureRole::class.':admin,super')->group(function () {
     Route::get('/laporan/sirkulasi/unduh', [ReportConsoleController::class, 'exportCirculationCsv'])->name('reports.circulation.export');
 
     Route::post('/sirkulasi', [DashboardController::class, 'lend'])->name('lend');
+    Route::post('/peminjaman/pengajuan/{id}/setujui', [DashboardController::class, 'approveBorrow'])->whereNumber('id')->name('loan.approve');
+    Route::post('/peminjaman/pengajuan/{id}/tolak', [DashboardController::class, 'rejectBorrow'])->whereNumber('id')->name('loan.reject');
     Route::post('/sirkulasi/{id}/kembali', [DashboardController::class, 'giveBack'])->whereNumber('id')->name('return');
     Route::post('/sirkulasi/kiosk', [DashboardController::class, 'kiosk'])->name('circ.kiosk');
     Route::post('/sirkulasi/perpanjang', [DashboardController::class, 'extendLoan'])->name('circ.extend');

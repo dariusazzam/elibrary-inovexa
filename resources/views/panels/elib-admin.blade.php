@@ -31,6 +31,67 @@
         <div class="elib-admin-alert elib-admin-alert-error"><x-icon name="triangle-alert"/> {{ $errors->first() }}</div>
     @endif
 
+    @php
+        $completedReadings = $lib->completedReadings();
+        $pendingReadingsCount = count(array_filter($completedReadings, fn (array $r): bool => empty($r['verified'])));
+    @endphp
+
+    <section class="elib-admin-verify" style="margin:16px 0;background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:18px">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+            <div>
+                <h3 style="margin:0">Verifikasi Penyelesaian Baca Anggota</h3>
+                <p style="margin:4px 0 0;color:#64748b;font-size:12.5px">Bacaan yang sudah tuntas 100% menunggu verifikasi petugas. Total {{ count($completedReadings) }} bacaan &bull; {{ $pendingReadingsCount }} menunggu verifikasi.</p>
+            </div>
+            <span class="elib-admin-verify-badge" style="font-size:11px;font-weight:700;color:#166534;background:#dcfce7;border-radius:99px;padding:4px 12px">{{ count($completedReadings) - $pendingReadingsCount }} terverifikasi</span>
+        </div>
+        <div style="overflow-x:auto;margin-top:12px">
+            <table style="width:100%;border-collapse:collapse;font-size:12.5px">
+                <thead>
+                    <tr style="text-align:left;color:#64748b">
+                        <th style="padding:8px 10px;border-bottom:1px solid #e2e8f0">ANGGOTA</th>
+                        <th style="padding:8px 10px;border-bottom:1px solid #e2e8f0">JUDUL BUKU</th>
+                        <th style="padding:8px 10px;border-bottom:1px solid #e2e8f0">PROGRES</th>
+                        <th style="padding:8px 10px;border-bottom:1px solid #e2e8f0">STATUS</th>
+                        <th style="padding:8px 10px;border-bottom:1px solid #e2e8f0">AKSI</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @forelse($completedReadings as $reading)
+                        @php
+                            $readingBook = $lib->book((int) $reading['b']);
+                        @endphp
+                        <tr>
+                            <td style="padding:8px 10px;border-bottom:1px solid #f1f5f9"><b>{{ $reading['m'] }}</b></td>
+                            <td style="padding:8px 10px;border-bottom:1px solid #f1f5f9">{{ $readingBook['t'] ?? ('Buku #'.$reading['b']) }}</td>
+                            <td style="padding:8px 10px;border-bottom:1px solid #f1f5f9;font-weight:700;color:#166534">100%</td>
+                            <td style="padding:8px 10px;border-bottom:1px solid #f1f5f9">
+                                @if(! empty($reading['verified']))
+                                    <span style="font-weight:700;color:#166534">Terverifikasi</span><br><small style="color:#64748b">oleh {{ $reading['verified_by'] }}</small>
+                                @else
+                                    <span style="font-weight:700;color:#b45309">Menunggu</span>
+                                @endif
+                            </td>
+                            <td style="padding:8px 10px;border-bottom:1px solid #f1f5f9">
+                                @if(empty($reading['verified']))
+                                    <form method="POST" action="{{ route('reading.verify') }}">
+                                        @csrf
+                                        <input type="hidden" name="book" value="{{ $reading['b'] }}">
+                                        <input type="hidden" name="member" value="{{ $reading['m'] }}">
+                                        <button class="btn-member-primary" type="submit" style="padding:6px 14px;font-size:12px">Verifikasi</button>
+                                    </form>
+                                @else
+                                    <span style="color:#94a3b8">&mdash;</span>
+                                @endif
+                            </td>
+                        </tr>
+                    @empty
+                        <tr><td colspan="5" style="padding:14px 10px;color:#64748b">Belum ada bacaan yang tuntas 100%.</td></tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+    </section>
+
     <section class="elib-admin-layout">
         <div class="elib-admin-main">
             <div class="elib-admin-filter">

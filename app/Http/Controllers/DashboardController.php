@@ -54,7 +54,7 @@ class DashboardController extends Controller
             $late = $lib->fine($loan) > 0;
 
             return [
-                'id' => (int) $loan['id'],
+                'id' => (int) ($loan['id'] ?? 0),
                 'title' => $book['t'] ?? 'Buku',
                 'author' => $book['a'] ?? '',
                 'publisher' => $book['publisher'] ?? '',
@@ -133,7 +133,36 @@ class DashboardController extends Controller
         $currentChapterIndex = max(0, min((int) $request->query('bab', 1) - 1, count($chapters) - 1));
         $currentChapter = $chapters[$currentChapterIndex] ?? $chapters[0];
 
-        return view('reader', compact('u', 'lib', 'b', 'chapters', 'currentChapterIndex', 'currentChapter'));
+        $memberName = $u['n'] ?? '';
+        $lib->markChapterRead($id, $memberName, $currentChapterIndex + 1, count($chapters));
+        $lib->save();
+
+        $progress = $lib->progressPercent($id, $memberName);
+        $readChapters = $lib->readChapters($id, $memberName);
+
+        return view('reader', compact('u', 'lib', 'b', 'chapters', 'currentChapterIndex', 'currentChapter', 'progress', 'readChapters'));
+    }
+
+    /** Verifikasi admin atas bacaan anggota yang sudah tuntas (100%). */
+    public function verifyReading(Request $request)
+    {
+        $u = session('user');
+        $data = $request->validate([
+            'book' => 'required|integer',
+            'member' => 'required|string|max:120',
+        ]);
+
+        $lib = Library::load();
+
+        if (! $lib->verifyReading((int) $data['book'], $data['member'], $u['n'] ?? 'Admin')) {
+            return back()->with('toast', 'Data bacaan tidak ditemukan atau belum tuntas.');
+        }
+
+        $bookTitle = $lib->book((int) $data['book'])['t'] ?? ('#'.$data['book']);
+        $lib->logAudit('E-Library', $u['n'] ?? 'Admin', 'Verifikasi Baca', "Memverifikasi penyelesaian baca \"{$bookTitle}\" oleh {$data['member']}.");
+        $lib->save();
+
+        return back()->with('toast', 'Bacaan anggota berhasil diverifikasi.');
     }
 
     /** Simpan riwayat buku yang dibaca anggota pada sesi. */
@@ -183,6 +212,51 @@ class DashboardController extends Controller
         $lib->save();
 
         return back()->with('toast', $result['message']);
+    }
+
+    /** Anggota mengajukan peminjaman buku fisik secara mandiri. */
+    public function selfBorrow(int $id)
+    {
+        $lib = Library::load();
+        $who = trim((string) (session('user')['n'] ?? ''));
+
+        $result = $lib->requestBorrow($who, $id);
+
+        if (! $result['ok']) {
+            return back()->with('toast', $result['message']);
+        }
+
+        $lib->save();
+
+        return redirect()->route('dashboard', 'loans')->with('toast', $result['message']);
+    }
+
+    /** Petugas menyetujui pengajuan peminjaman anggota. */
+    public function approveBorrow(int $id)
+    {
+        $lib = Library::load();
+
+        if (! $lib->approveBorrowRequest($id, session('user')['n'] ?? 'Admin')) {
+            return back()->with('toast', 'Pengajuan peminjaman tidak ditemukan.');
+        }
+
+        $lib->save();
+
+        return back()->with('toast', 'Pengajuan disetujui — buku kini tampil di dashboard anggota.');
+    }
+
+    /** Petugas menolak pengajuan peminjaman anggota. */
+    public function rejectBorrow(int $id)
+    {
+        $lib = Library::load();
+
+        if (! $lib->rejectBorrowRequest($id, session('user')['n'] ?? 'Admin')) {
+            return back()->with('toast', 'Pengajuan peminjaman tidak ditemukan.');
+        }
+
+        $lib->save();
+
+        return back()->with('toast', 'Pengajuan peminjaman ditolak.');
     }
 
     public function updateProfile(Request $request)
@@ -310,10 +384,26 @@ class DashboardController extends Controller
         // Bila form menyebut peminjamnya, kembalikan salinan milik orang itu
         // (penting saat satu judul punya banyak eksemplar).
         $who = $request->filled('w') ? trim((string) $request->input('w')) : null;
-        $fine = $lib->giveBack($id, $who);
+        $condition = (string) $request->input('condition', 'baik');
+
+        $damageFine = $lib->damageFineFor($condition);
+        $fine = $lib->giveBack($id, $who, $condition);
         $lib->save();
 
-        return back()->with('toast', $fine ? 'Buku dikembalikan. Denda '.$lib->rp($fine) : 'Buku berhasil dikembalikan tepat waktu');
+        if ($fine <= 0) {
+            return back()->with('toast', 'Buku dikembalikan tepat waktu tanpa denda.');
+        }
+
+        $lateFine = max(0, $fine - $damageFine);
+        $parts = [];
+        if ($lateFine > 0) {
+            $parts[] = 'terlambat '.$lib->rp($lateFine);
+        }
+        if ($damageFine > 0) {
+            $parts[] = 'kerusakan buku '.$lib->rp($damageFine);
+        }
+
+        return back()->with('toast', 'Buku dikembalikan. Denda '.implode(' + ', $parts).' = '.$lib->rp($fine).'.');
     }
 
     /** Mode Cepat (Kiosk Scan): layani scan yang sudah siap, atau batal. */
@@ -337,7 +427,7 @@ class DashboardController extends Controller
                 return back()->with('toast', 'Pilih anggota dan judul yang akan dikembalikan.');
             }
 
-            $result = $lib->returnNow($book, $who);
+            $result = $lib->returnNow($book, $who, 'Tunai', (string) $request->input('condition', 'baik'));
             $lib->save();
 
             return back()->with('toast', $result['ok']
@@ -399,10 +489,11 @@ class DashboardController extends Controller
             'b' => 'required|integer',
             'w' => 'required|string|max:120',
             'method' => 'nullable|in:QRIS,Tunai',
+            'condition' => 'nullable|in:baik,rusak_ringan,rusak_berat',
         ]);
 
         $lib = Library::load();
-        $result = $lib->verifyDrop((int) $data['b'], trim($data['w']), $data['method'] ?? 'Tunai');
+        $result = $lib->verifyDrop((int) $data['b'], trim($data['w']), $data['method'] ?? 'Tunai', $data['condition'] ?? 'baik');
         $lib->save();
 
         return back()->with('toast', $result['message']);

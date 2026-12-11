@@ -20,6 +20,14 @@
         @else
             <span class="catalog-available" style="color:#dc2626">● Stok habis</span>
         @endif
-        <a href="{{ route('elib.read', $b['id']) }}">Lihat Buku <b><x-icon name="arrow-right"/></b></a>
+        <span style="display:flex;gap:8px;align-items:center">
+            @if(($u['role'] ?? null) === 'member' && $tersedia > 0)
+                <form method="POST" action="{{ route('loan.self', $b['id']) }}" style="display:inline;margin:0">
+                    @csrf
+                    <button type="submit" class="catalog-primary-action" style="font-size:11px;padding:6px 12px;border:0;cursor:pointer;display:inline-flex;align-items:center;gap:4px"><x-icon name="book-open"/> Pinjam</button>
+                </form>
+            @endif
+            <a href="{{ route('elib.read', $b['id']) }}">Lihat Buku <b><x-icon name="arrow-right"/></b></a>
+        </span>
     </div>
 </article>
