@@ -30,7 +30,7 @@
                     <a href="{{ route('elib.read', ['id' => $b['id'], 'bab' => $idx + 1]) }}"
                        class="btn {{ $currentChapterIndex === $idx ? '' : 'ghost' }}"
                        style="text-align:left;font-size:12px;padding:10px 12px;line-height:1.3">
-                        <b>Bab {{ $ch['n'] }}</b><br>
+                        <b>Bab {{ $ch['n'] }} @if(in_array($ch['n'], $readChapters))<span style="color:var(--ok)"><x-icon name="check"/></span>@endif</b><br>
                         <span style="opacity:.85">{{ $ch['title'] }}</span>
                         <small style="display:block;opacity:.65;font-size:10px;margin-top:2px"><x-icon name="clock"/> ~{{ $ch['minutes'] }} menit baca</small>
                     </a>
@@ -62,7 +62,13 @@
                     <dt style="color:var(--m)">Sedang Dipinjam</dt>
                     <dd style="margin:0;font-weight:600;color:#b45309">{{ $dipinjam }} / {{ $totalKopi }} eksemplar</dd>
                 </dl>
-                <div style="margin-top:10px">
+                <div style="margin-top:10px;display:flex;flex-direction:column;gap:8px">
+                    @if(($u['role'] ?? null) === 'member' && $tersedia > 0)
+                        <form method="POST" action="{{ route('loan.self', $b['id']) }}">
+                            @csrf
+                            <button class="btn" style="width:100%;font-size:11px;padding:6px 10px"><x-icon name="book-open"/> Pinjam Buku Fisik</button>
+                        </form>
+                    @endif
                     <form method="POST" action="{{ route('reserve', $b['id']) }}">
                         @csrf
                         <button class="btn or" style="width:100%;font-size:11px;padding:6px 10px"><x-icon name="bookmark"/> Reservasi Buku Fisik</button>
@@ -73,6 +79,17 @@
 
         <!-- Lembar Bacaan -->
         <article class="card" style="padding:36px;line-height:1.8;background:var(--c)">
+            <div style="margin-bottom:16px">
+                <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;margin-bottom:6px">
+                    <b>Progres Baca: {{ $progress }}%</b>
+                    @if($progress >= 100)
+                        <span class="pill" style="background:#dcebe2;color:var(--ok)"><x-icon name="check"/> Selesai 100%</span>
+                    @else
+                        <span style="color:var(--m)">{{ count($readChapters) }} dari {{ count($chapters) }} bab dibuka</span>
+                    @endif
+                </div>
+                <div style="height:8px;background:var(--b);border-radius:99px;overflow:hidden"><i style="display:block;height:100%;width:{{ $progress }}%;background:var(--g);border-radius:99px;transition:width .4s ease"></i></div>
+            </div>
             <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--ln);padding-bottom:14px;margin-bottom:20px">
                 <span class="pill" style="background:var(--b);color:var(--t)">Bab {{ $currentChapter['n'] }} dari {{ count($chapters) }}</span>
                 <span style="font-size:11px;color:var(--m)">Perkiraan waktu baca: {{ $currentChapter['minutes'] }} menit</span>
@@ -99,7 +116,10 @@
                 @if($currentChapterIndex < count($chapters) - 1)
                     <a class="btn" href="{{ route('elib.read', ['id' => $b['id'], 'bab' => $currentChapterIndex + 2]) }}">Bab Selanjutnya (Bab {{ $currentChapterIndex + 2 }}) <x-icon name="arrow-right"/></a>
                 @else
-                    <a class="btn or" href="{{ route('dashboard', 'elib') }}"><x-icon name="check"/> Selesai Membaca</a>
+                    <span style="display:flex;flex-direction:column;align-items:flex-end;gap:4px">
+                        <a class="btn" style="background:var(--ok)" href="{{ route('dashboard', 'elib') }}"><x-icon name="check"/> Selesai Membaca — 100%</a>
+                        <small style="color:var(--m);font-size:10.5px">Penyelesaian bacaan akan diverifikasi oleh petugas perpustakaan.</small>
+                    </span>
                 @endif
             </div>
         </article>

@@ -25,6 +25,57 @@
         </div>
     </div>
 
+    @php
+        $pendingBorrow = $lib->pendingBorrowRequests();
+    @endphp
+    @if(!empty($pendingBorrow))
+    <section style="background:#fff;border:1px solid #e2e8f0;border-left:4px solid #d97706;border-radius:12px;padding:16px 18px;margin:18px 0">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+            <div>
+                <h3 style="margin:0;font-size:15px;font-weight:700">Pengajuan Peminjaman Mandiri — Perlu Persetujuan</h3>
+                <span style="font-size:11.5px;color:#64748b">Setujui agar buku tampil di dashboard anggota; tolak bila tidak memenuhi syarat.</span>
+            </div>
+            <span style="background:#fef3e7;color:#b45309;font-weight:700;font-size:11px;padding:4px 12px;border-radius:99px">{{ count($pendingBorrow) }} menunggu</span>
+        </div>
+        <div style="overflow-x:auto;margin-top:12px">
+            <table style="width:100%;border-collapse:collapse;font-size:12.5px">
+                <thead>
+                    <tr style="text-align:left;color:#64748b">
+                        <th style="padding:8px 10px;border-bottom:1px solid #e2e8f0">ANGGOTA</th>
+                        <th style="padding:8px 10px;border-bottom:1px solid #e2e8f0">JUDUL BUKU</th>
+                        <th style="padding:8px 10px;border-bottom:1px solid #e2e8f0">WAKTU</th>
+                        <th style="padding:8px 10px;border-bottom:1px solid #e2e8f0">AKSI</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach($pendingBorrow as $req)
+                        @php
+                            $reqBook = $lib->book((int) $req['b']);
+                        @endphp
+                        <tr>
+                            <td style="padding:8px 10px;border-bottom:1px solid #f1f5f9"><b>{{ $req['w'] }}</b></td>
+                            <td style="padding:8px 10px;border-bottom:1px solid #f1f5f9">{{ $reqBook['t'] ?? ('Buku #'.$req['b']) }}<br><small style="color:#64748b">{{ $reqBook['a'] ?? '' }}</small></td>
+                            <td style="padding:8px 10px;border-bottom:1px solid #f1f5f9">{{ \Illuminate\Support\Carbon::createFromTimestamp($req['requested_at'] ?? 0)->translatedFormat('d M Y, H:i') }}</td>
+                            <td style="padding:8px 10px;border-bottom:1px solid #f1f5f9">
+                                <div style="display:flex;gap:6px;flex-wrap:wrap">
+                                    <form method="POST" action="{{ route('loan.approve', $req['id']) }}" onsubmit="return confirm('Setujui pengajuan peminjaman ini?')">
+                                        @csrf
+                                        <button type="submit" style="font-size:11px;padding:6px 12px;border-radius:8px;border:1px solid #166534;background:#166534;color:#fff;cursor:pointer">Setujui</button>
+                                    </form>
+                                    <form method="POST" action="{{ route('loan.reject', $req['id']) }}" onsubmit="return confirm('Tolak pengajuan peminjaman ini?')">
+                                        @csrf
+                                        <button type="submit" style="font-size:11px;padding:6px 12px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;color:#334155;cursor:pointer">Tolak</button>
+                                    </form>
+                                </div>
+                            </td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        </div>
+    </section>
+    @endif
+
     {{-- Header Title & Action Buttons --}}
     <div class="circ-policy-header">
         <div class="circ-policy-header-left">

@@ -170,18 +170,23 @@ class UserDirectory
         }
 
         $roleId = self::roleId($roleCode);
+        $lower = mb_strtolower($identifier);
+
         $candidates = [$identifier];
         if ($roleCode === 'member' && ! str_starts_with(mb_strtoupper($identifier), 'MBR-')) {
             $candidates[] = 'MBR-'.$identifier;
         }
+        $lowerCandidates = array_values(array_unique(array_map(fn (string $c): string => mb_strtolower($c), $candidates)));
+
+        $placeholders = implode(',', array_fill(0, count($lowerCandidates), '?'));
 
         $matched = User::with('role')
             ->where('role_id', $roleId)
-            ->where(function (Builder $query) use ($candidates, $identifier): void {
-                $query->whereIn('email', $candidates)
-                    ->orWhereIn('member_number', $candidates)
-                    ->orWhereIn('nik', $candidates)
-                    ->orWhere('name', $identifier);
+            ->where(function (Builder $query) use ($lowerCandidates, $lower, $placeholders): void {
+                $query->whereRaw("LOWER(email) IN ({$placeholders})", $lowerCandidates)
+                    ->orWhereRaw("LOWER(member_number) IN ({$placeholders})", $lowerCandidates)
+                    ->orWhereRaw("LOWER(nik) IN ({$placeholders})", $lowerCandidates)
+                    ->orWhereRaw('LOWER(name) = ?', [$lower]);
             })
             ->get();
 

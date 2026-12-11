@@ -12,16 +12,30 @@
         ];
     }
 
-    $readHistory = collect(session('member_read_history', []))
-        ->sortByDesc('at')
-        ->values()
-        ->map(function (array $h): array {
-            $h['cover_url'] = ! empty($h['cover']) ? asset('foto/'.$h['cover']) : '';
-            $h['read_at'] = \Illuminate\Support\Carbon::createFromTimestamp($h['at'] ?? 0)->translatedFormat('d M Y, H:i');
+    $memberName = $u['n'] ?? '';
+    $readingRows = collect($lib->readingsFor($memberName))->map(function (array $entry) use ($lib): array {
+        $book = $lib->book((int) ($entry['b'] ?? 0));
+        $coverFile = $book ? $lib->coverFor($book) : null;
+        $entry['title'] = $book['t'] ?? 'Buku';
+        $entry['author'] = $book['a'] ?? '';
+        $entry['cover_url'] = $coverFile ? asset('foto/'.$coverFile) : '';
+        $entry['percent'] = $lib->progressPercent((int) ($entry['b'] ?? 0), $entry['m'] ?? '');
+        $entry['read_at'] = \Illuminate\Support\Carbon::createFromTimestamp($entry['last_at'] ?? 0)->translatedFormat('d M Y, H:i');
 
-            return $h;
-        })
-        ->all();
+        return $entry;
+    })->all();
+
+    $continueReading = null;
+    foreach ($readingRows as $row) {
+        if (empty($row['completed']) && ($row['percent'] ?? 0) > 0) {
+            $continueReading = $row;
+            break;
+        }
+    }
+    $continueReading = $continueReading ?? ($readingRows[0] ?? null);
+
+    $readHistory = array_values(array_filter($readingRows, fn (array $r): bool => ! empty($r['completed'])));
+    $activeReadingCount = count(array_filter($readingRows, fn (array $r): bool => empty($r['completed'])));
 @endphp
 
 <div class="elib-reference-page">
@@ -35,7 +49,7 @@
     </header>
 
     <nav class="elib-reference-tabs" id="elibTabs">
-        <span class="is-active" style="cursor:pointer" onclick="switchElibTab(this, 'sedang')">Sedang Dibaca <b>3</b></span>
+        <span class="is-active" style="cursor:pointer" onclick="switchElibTab(this, 'sedang')">Sedang Dibaca <b>{{ $activeReadingCount }}</b></span>
         <span style="cursor:pointer" onclick="switchElibTab(this, 'favorit')">Koleksi Favorit <b class="muted">12</b></span>
         <span style="cursor:pointer" onclick="switchElibTab(this, 'jurnal')">Jurnal &amp; Repositori</span>
         <span style="cursor:pointer" onclick="switchElibTab(this, 'audio')">Audiobook</span>
@@ -79,9 +93,12 @@
             }
             var items = ELIB_HISTORY.map(function(h){
                 var cover = h.cover_url ? '<div style="width:46px;height:62px;border-radius:6px;background:url(\'' + h.cover_url + '\') center/cover no-repeat;border:1px solid #e2e8f0;flex-shrink:0"></div>' : '';
-                return '<a href="/dashboard/elib/baca/' + h.id + '" style="display:flex;gap:12px;align-items:center;padding:12px;background:#f8fafc;border-radius:8px;border:1px solid #e2e8f0;text-align:left;text-decoration:none;color:inherit">' + cover + '<div><b>' + h.t + '</b><br><small style="color:#64748b">' + h.a + ' &bull; Dibaca ' + h.read_at + '</small></div></a>';
+                var badge = h.verified
+                    ? '<span style="display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:700;color:#166534;background:#dcfce7;border-radius:99px;padding:2px 8px">' + ic('circle-check') + ' Terverifikasi Admin</span>'
+                    : '<span style="display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:700;color:#92400e;background:#fef3c7;border-radius:99px;padding:2px 8px">Menunggu Verifikasi</span>';
+                return '<a href="/dashboard/elib/baca/' + h.b + '" style="display:flex;gap:12px;align-items:center;padding:12px;background:#f8fafc;border-radius:8px;border:1px solid #e2e8f0;text-align:left;text-decoration:none;color:inherit">' + cover + '<div><b>' + h.title + '</b><br><small style="color:#64748b">' + h.author + ' &bull; Dibaca ' + h.read_at + '</small><div style="margin-top:6px;display:flex;align-items:center;gap:8px"><span style="font-weight:700;color:#166534">' + h.percent + '%</span>' + badge + '</div></div></a>';
             }).join('');
-            container.innerHTML = '<div style="padding:24px;background:#fff;border-radius:12px;border:1px solid #e2e8f0"><h3 style="margin-top:0">' + ic('circle-check') + ' Riwayat Baca Selesai (' + ELIB_HISTORY.length + ')</h3><p style="color:#64748b">Daftar buku yang pernah Anda baca.</p><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px;margin-top:16px">' + items + '</div></div>';
+            container.innerHTML = '<div style="padding:24px;background:#fff;border-radius:12px;border:1px solid #e2e8f0"><h3 style="margin-top:0">' + ic('circle-check') + ' Riwayat Baca Selesai (' + ELIB_HISTORY.length + ')</h3><p style="color:#64748b">Daftar buku yang telah Anda tuntaskan 100%.</p><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px;margin-top:16px">' + items + '</div></div>';
         } else {
             container.innerHTML = '';
             location.reload();
@@ -91,19 +108,30 @@
 
     <section class="elib-reference-top">
         <article class="elib-continue-card">
-            <div class="elib-section-label"><span>LANJUTKAN MEMBACA TERAKHIR</span><small>Terakhir dibuka 35 menit lalu</small></div>
-            <div class="elib-continue-content">
-                <div class="elib-hero-cover" style="background-image:url('{{ asset('foto/Filosofi Teras.jpeg') }}')"></div>
-                <div class="elib-continue-copy">
-                    <span class="elib-blue-tag">SELF-DEVELOPMENT &amp; FILSAFAT PRAKTIS</span>
-                    <h2>Filosofi Teras: Panduan Stoikisme Generasi Modern</h2>
-                    <p>Penulis: <strong>Henry Manampiring</strong> &bull; Penerbit Buku Kompas</p>
-                    <div class="elib-progress-row"><span>Bab 6: Mengelola Emosi Negatif &amp; Dikotomi Kendali</span><strong>68%</strong></div>
-                    <div class="elib-progress"><i style="width:68%"></i></div>
-                    <small>Halaman 184 dari 270 halaman &bull; 2 Catatan &bull; 5 Sorotan</small>
-                    <div class="elib-actions"><a href="{{ route('elib.read', 2) }}" class="elib-dark-button">Lanjutkan Membaca</a><button>Daftar Isi &amp; Catatan</button><button>Mode Offline</button></div>
+            @if($continueReading)
+                <div class="elib-section-label"><span>LANJUTKAN MEMBACA TERAKHIR</span><small>Terakhir dibuka {{ $continueReading['read_at'] }}</small></div>
+                <div class="elib-continue-content">
+                    <div class="elib-hero-cover" style="background-image:url('{{ $continueReading['cover_url'] }}')"></div>
+                    <div class="elib-continue-copy">
+                        <span class="elib-blue-tag">{{ strtoupper($continueReading['author'] ?: 'E-BOOK DIGITAL') }}</span>
+                        <h2>{{ $continueReading['title'] }}</h2>
+                        <p>Penulis: <strong>{{ $continueReading['author'] ?: '-' }}</strong></p>
+                        <div class="elib-progress-row"><span>{{ $continueReading['completed'] ? 'Bacaan tuntas' : 'Progres membaca' }}</span><strong>{{ $continueReading['percent'] }}%</strong></div>
+                        <div class="elib-progress"><i style="width:{{ $continueReading['percent'] }}%"></i></div>
+                        <small>{{ count($continueReading['chapters'] ?? []) }} bab dibuka
+                            @if(! empty($continueReading['verified']))
+                                &bull; <b style="color:var(--ok)"><x-icon name="check"/> Terverifikasi petugas</b>
+                            @elseif(! empty($continueReading['completed']))
+                                &bull; <b style="color:#b45309">Menunggu verifikasi petugas</b>
+                            @endif
+                        </small>
+                        <div class="elib-actions"><a href="{{ route('elib.read', $continueReading['b']) }}" class="elib-dark-button">{{ ! empty($continueReading['completed']) ? 'Baca Ulang' : 'Lanjutkan Membaca' }}</a><button>Daftar Isi &amp; Catatan</button><button>Mode Offline</button></div>
+                    </div>
                 </div>
-            </div>
+            @else
+                <div class="elib-section-label"><span>LANJUTKAN MEMBACA TERAKHIR</span></div>
+                <div style="padding:28px;color:var(--m)">Belum ada aktivitas baca. Pilih buku pada rak di bawah untuk mulai membaca dan melihat progres Anda.</div>
+            @endif
         </article>
 
         <aside class="elib-stats-column">

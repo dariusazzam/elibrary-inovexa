@@ -135,6 +135,115 @@ class MemberAccessTest extends TestCase
         $this->assertArrayNotHasKey('renewed_at', $savedLibrary->loans[0]);
     }
 
+    public function test_member_borrow_request_waits_for_admin_approval(): void
+    {
+        $library = new Library;
+        $library->books = [[
+            'id' => 5,
+            't' => 'Metodologi Penelitian',
+            'a' => 'Hendra S.',
+            'c' => 'Sains & Data',
+            'copies_total' => 2,
+            'copies' => [['status' => 'Di Rak'], ['status' => 'Di Rak']],
+        ]];
+        $library->loans = [];
+
+        $session = array_merge($this->memberSession(), ['lib' => get_object_vars($library)]);
+        $response = $this->withSession($session)->post('/peminjaman/pinjam/5');
+
+        $response->assertRedirect('/dashboard/loans');
+        $response->assertSessionHas('toast');
+
+        $saved = Library::load();
+        $this->assertCount(0, $saved->loans, 'Buku tidak boleh tampil sebagai pinjaman sebelum disetujui admin.');
+        $this->assertCount(1, $saved->borrowRequests);
+        $this->assertSame('Herdman', $saved->borrowRequests[0]['w']);
+        $this->assertSame(5, $saved->borrowRequests[0]['b']);
+        $this->assertSame('pending', $saved->borrowRequests[0]['status']);
+    }
+
+    public function test_admin_approval_promotes_request_to_active_loan(): void
+    {
+        $library = new Library;
+        $library->books = [[
+            'id' => 5,
+            't' => 'Metodologi Penelitian',
+            'a' => 'Hendra S.',
+            'c' => 'Sains & Data',
+            'copies_total' => 2,
+            'copies' => [['status' => 'Di Rak'], ['status' => 'Di Rak']],
+        ]];
+        $library->loans = [];
+        $library->borrowRequests = [[
+            'id' => 3,
+            'b' => 5,
+            'w' => 'Herdman',
+            'status' => 'pending',
+            'requested_at' => 1700000000,
+        ]];
+
+        $adminSession = [
+            'user' => ['n' => 'Budi Santoso', 'id' => 'admin', 'role' => 'admin'],
+            'lib' => get_object_vars($library),
+        ];
+        $response = $this->withSession($adminSession)->post('/peminjaman/pengajuan/3/setujui');
+
+        $response->assertRedirect();
+        $saved = Library::load();
+        $this->assertCount(1, $saved->loans);
+        $this->assertSame('Herdman', $saved->loans[0]['w']);
+        $this->assertSame(5, $saved->loans[0]['b']);
+        $this->assertCount(0, $saved->borrowRequests);
+    }
+
+    public function test_member_cannot_borrow_when_quota_is_full(): void
+    {
+        $library = new Library;
+        $library->books = [[
+            'id' => 5,
+            't' => 'Metodologi Penelitian',
+            'a' => 'Hendra S.',
+            'c' => 'Sains & Data',
+            'copies_total' => 2,
+            'copies' => [['status' => 'Di Rak']],
+        ]];
+        $library->loans = [
+            ['id' => 1, 'b' => 1, 'w' => 'Herdman', 'd' => '2099-01-01', 'fine_waived' => false],
+            ['id' => 2, 'b' => 2, 'w' => 'Herdman', 'd' => '2099-01-01', 'fine_waived' => false],
+            ['id' => 3, 'b' => 3, 'w' => 'Herdman', 'd' => '2099-01-01', 'fine_waived' => false],
+        ];
+
+        $session = array_merge($this->memberSession(), ['lib' => get_object_vars($library)]);
+        $response = $this->withSession($session)->post('/peminjaman/pinjam/5');
+
+        $response->assertRedirect();
+        $saved = Library::load();
+        $this->assertCount(3, $saved->loans);
+        $this->assertCount(0, $saved->borrowRequests);
+    }
+
+    public function test_member_cannot_borrow_a_title_with_no_available_copy(): void
+    {
+        $library = new Library;
+        $library->books = [[
+            'id' => 5,
+            't' => 'Metodologi Penelitian',
+            'a' => 'Hendra S.',
+            'c' => 'Sains & Data',
+            'copies_total' => 1,
+            'copies' => [['status' => 'Dipinjam']],
+        ]];
+        $library->loans = [];
+
+        $session = array_merge($this->memberSession(), ['lib' => get_object_vars($library)]);
+        $response = $this->withSession($session)->post('/peminjaman/pinjam/5');
+
+        $response->assertRedirect();
+        $saved = Library::load();
+        $this->assertCount(0, $saved->loans);
+        $this->assertCount(0, $saved->borrowRequests);
+    }
+
     public function test_member_can_cancel_only_their_own_reservation(): void
     {
         $library = new Library;

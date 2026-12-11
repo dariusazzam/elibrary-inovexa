@@ -7,7 +7,7 @@
 {{-- Sub Tab Navigasi Sesuai Gambar Referensi --}}
 <div style="display:flex;gap:28px;border-bottom:1px solid var(--ln);margin-bottom:22px;font-size:13px;font-weight:600">
     <button type="button" class="loan-subtab" data-tab="dipinjam" onclick="switchLoanTab('dipinjam', this)" style="background:none;border:0;border-bottom:2px solid #111;padding:0 0 10px;color:#111;display:flex;align-items:center;gap:6px;cursor:pointer;font:inherit">
-        Buku Sedang Dipinjam <span style="background:#153223;color:#fff;font-size:10px;padding:1px 6px;border-radius:99px;font-weight:700">2</span>
+        Buku Sedang Dipinjam <span style="background:#153223;color:#fff;font-size:10px;padding:1px 6px;border-radius:99px;font-weight:700">{{ count($loanCards) }}</span>
     </button>
     <button type="button" class="loan-subtab" data-tab="denda" onclick="switchLoanTab('denda', this)" style="background:none;border:0;border-bottom:2px solid transparent;padding:0 0 10px;color:var(--m);display:flex;align-items:center;gap:6px;cursor:pointer;font:inherit">
         Tagihan &amp; Denda <span style="background:#e5e7eb;color:var(--t);font-size:10px;padding:1px 6px;border-radius:99px;font-weight:700">Rp 0</span>
@@ -17,6 +17,34 @@
 </div>
 
 <div class="loan-tab-panel" data-panel="dipinjam">
+
+@php
+    $pendingRequests = $lib->borrowRequestsFor($u['n'] ?? '');
+@endphp
+@if(!empty($pendingRequests))
+<div class="card" style="padding:18px;background:#fff;margin-bottom:18px;border-left:4px solid #b45309">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+        <div>
+            <h3 style="margin:0;font-size:15px;font-weight:700;display:flex;align-items:center;gap:8px"><x-icon name="clock"/> Pengajuan Peminjaman — Menunggu Persetujuan Petugas</h3>
+            <small style="color:var(--m);font-size:11.5px">Buku akan tampil di daftar &ldquo;Sedang Dipinjam&rdquo; setelah disetujui petugas perpustakaan.</small>
+        </div>
+        <span class="pill" style="background:#fef3e7;color:#b45309;font-weight:700">{{ count($pendingRequests) }} menunggu</span>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:10px;margin-top:12px">
+        @foreach($pendingRequests as $req)
+            @php
+                $reqBook = $lib->book((int) $req['b']);
+                $reqCover = $reqBook ? $lib->coverFor($reqBook) : null;
+            @endphp
+            <div style="display:flex;align-items:center;gap:12px;padding:10px 12px;background:#fdfcf9;border:1px solid var(--ln);border-radius:8px">
+                <span style="width:38px;height:50px;border-radius:5px;flex-shrink:0;border:1px solid var(--ln);background:{{ $reqCover ? "url('".asset('foto/'.$reqCover)."') center/cover no-repeat" : '#e5e7eb' }}"></span>
+                <div style="flex:1"><b>{{ $reqBook['t'] ?? ('Buku #'.$req['b']) }}</b><br><small style="color:var(--m)">{{ $reqBook['a'] ?? '' }}</small></div>
+                <span class="pill" style="background:#fef3e7;color:#b45309;font-weight:700"><x-icon name="clock"/> Menunggu</span>
+            </div>
+        @endforeach
+    </div>
+</div>
+@endif
 
 <div style="display:grid;grid-template-columns:360px 1fr;gap:24px;align-items:start">
     {{-- Kolom Kiri: SmartPass Card Persis Referensi --}}
@@ -200,39 +228,53 @@
 
 {{-- Panel: Tagihan & Denda --}}
 <div class="loan-tab-panel" data-panel="denda" style="display:none">
+    @php
+        $fineRecords = $lib->fineRecordsFor($u['n'] ?? '');
+        $fineTotal = array_sum(array_map(fn ($r) => (int) ($r['total'] ?? 0), $fineRecords));
+        $fineRate = (int) ($lib->cfg['fine'] ?? 1000);
+        $damageLight = (int) ($lib->cfg['damage_fine'] ?? 25000);
+        $damageHeavy = (int) ($lib->cfg['damage_fine_heavy'] ?? 75000);
+    @endphp
     <div class="card" style="padding:20px;background:#fff;margin-bottom:20px;display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap">
         <div>
-            <div style="font-size:10px;color:var(--m);font-weight:700;letter-spacing:.06em">TOTAL TAGIHAN AKTIF</div>
-            <div style="font-size:28px;font-weight:800;color:var(--ok);margin-top:4px">Rp 0</div>
-            <div style="font-size:12px;color:var(--m);margin-top:2px">Tidak ada denda berjalan. Terima kasih telah mengembalikan koleksi tepat waktu.</div>
+            <div style="font-size:10px;color:var(--m);font-weight:700;letter-spacing:.06em">TOTAL DENDA TERCATAT</div>
+            <div style="font-size:28px;font-weight:800;color:{{ $fineTotal > 0 ? '#b45309' : 'var(--ok)' }};margin-top:4px">{{ $lib->rp($fineTotal) }}</div>
+            <div style="font-size:12px;color:var(--m);margin-top:2px">{{ $fineTotal > 0 ? 'Total denda keterlambatan + kerusakan dari pengembalian yang telah diproses.' : 'Tidak ada denda. Terima kasih telah mengembalikan koleksi tepat waktu.' }}</div>
         </div>
-        <span class="pill" style="background:#dcebe2;color:var(--ok);font-weight:700;display:inline-flex;align-items:center;gap:4px"><x-icon name="check" size="12"/> Bebas Tanggungan</span>
+        <span class="pill" style="background:{{ $fineTotal > 0 ? '#fef3e7' : '#dcebe2' }};color:{{ $fineTotal > 0 ? '#b45309' : 'var(--ok)' }};font-weight:700;display:inline-flex;align-items:center;gap:4px"><x-icon name="credit-card" size="12"/> {{ count($fineRecords) }} transaksi denda</span>
     </div>
 
     <div class="card" style="padding:20px;background:#fff">
         <h3 style="margin:0 0 4px;font-size:15px;font-weight:700;display:flex;align-items:center;gap:8px"><span style="display:inline-flex;align-items:center"><x-icon name="credit-card" size="16"/></span> Riwayat Tagihan &amp; Pembayaran Denda</h3>
-        <small style="color:var(--m);font-size:11.5px">Tarif denda keterlambatan Rp 1.000 / hari / eksemplar setelah melewati jatuh tempo.</small>
+        <small style="color:var(--m);font-size:11.5px">Denda keterlambatan {{ $lib->rp($fineRate) }} / hari / eksemplar; denda kerusakan buku {{ $lib->rp($damageLight) }} (ringan) atau {{ $lib->rp($damageHeavy) }} (berat).</small>
 
         <div class="tw" style="margin-top:14px">
             <table>
                 <tr>
                     <th style="font-size:11px;color:var(--m)">TANGGAL</th>
                     <th style="font-size:11px;color:var(--m)">JUDUL KOLEKSI</th>
-                    <th style="font-size:11px;color:var(--m)">KETERLAMBATAN</th>
+                    <th style="font-size:11px;color:var(--m)">RINCIAN DENDA</th>
                     <th style="font-size:11px;color:var(--m)">NOMINAL</th>
                     <th style="font-size:11px;color:var(--m)">STATUS</th>
                 </tr>
-                <tr>
-                    <td style="font-size:12px">05 Okt 2026</td>
-                    <td style="font-size:12px"><b>Bumi Manusia</b><br><small style="color:var(--m)">Barcode: BUK-1102-BM</small></td>
-                    <td style="font-size:12px">0 hari</td>
-                    <td style="font-size:12px">Rp 0</td>
-                    <td><span class="pill" style="background:#dcebe2;color:var(--ok);display:inline-flex;align-items:center;gap:4px"><x-icon name="check" size="11"/> Lunas</span></td>
-                </tr>
+                @forelse($fineRecords as $rec)
+                    @php $recBook = $lib->book((int) $rec['b']); @endphp
+                    <tr>
+                        <td style="font-size:12px">{{ \Illuminate\Support\Carbon::createFromTimestamp($rec['at'] ?? 0)->translatedFormat('d M Y') }}</td>
+                        <td style="font-size:12px"><b>{{ $recBook['t'] ?? ('Buku #'.$rec['b']) }}</b></td>
+                        <td style="font-size:12px">
+                            @if((int) ($rec['late_fine'] ?? 0) > 0) Terlambat {{ (int) $rec['late_days'] }} hari ({{ $lib->rp((int) $rec['late_fine']) }})<br>@endif
+                            @if((int) ($rec['damage_fine'] ?? 0) > 0) Buku rusak — {{ $lib->conditionLabel($rec['condition'] ?? '') }} ({{ $lib->rp((int) $rec['damage_fine']) }})@endif
+                            @if((int) ($rec['late_fine'] ?? 0) <= 0 && (int) ($rec['damage_fine'] ?? 0) <= 0) Tepat waktu @endif
+                        </td>
+                        <td style="font-size:12px"><b>{{ $lib->rp((int) $rec['total']) }}</b></td>
+                        <td><span class="pill" style="background:#dcebe2;color:var(--ok);display:inline-flex;align-items:center;gap:4px"><x-icon name="check" size="11"/> Lunas</span></td>
+                    </tr>
+                @empty
+                    <tr><td colspan="5" style="padding:14px;text-align:center;color:var(--m)">Belum ada riwayat denda. Kembalikan koleksi tepat waktu untuk menghindari denda.</td></tr>
+                @endforelse
             </table>
         </div>
-
-        <div style="margin-top:14px;font-size:12px;color:var(--m);text-align:center;padding:14px;border:1px dashed var(--ln);border-radius:8px">Tidak ada tagihan aktif saat ini.</div>
     </div>
 </div>
 

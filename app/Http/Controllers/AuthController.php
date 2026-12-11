@@ -225,7 +225,7 @@ class AuthController extends Controller
                 'logged_at' => now()->timestamp,
             ], $sessionLibBackup);
 
-            return redirect()->route('dashboard')->with('toast', 'Pendaftaran berhasil! Nomor ID Anda: '.$memberNumber);
+            return redirect()->route('dashboard')->with('toast', 'Pendaftaran berhasil! Nomor Anggota: '.$memberNumber.' • Email: '.$dbUser->email.' — gunakan salah satunya untuk masuk.');
         }
 
         if ($lib->memberTaken($nikInput)) {

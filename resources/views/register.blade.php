@@ -10,12 +10,12 @@
 <div class="lg" style="min-height:0;padding-top:12px">
     <div class="lp">
         <div class="logo"><img src="{{ asset('foto/logo.jpeg') }}" alt="Logo Inovexa Technologies" style="width:32px;height:32px;object-fit:contain;background:#fff;border-radius:8px;padding:2px"><div>Inovexa Technologies<small style="color:#a9c0b2">PENDAFTARAN ANGGOTA</small></div></div>
-        <span class="tag" style="align-self:start">Verifikasi NIK Terhubung Disdukcapil</span>
+        <span class="tag" style="align-self:start">Verifikasi NPM/email Terhubung Disdukcapil</span>
         <h2>Jadi Anggota dalam 1 Menit.</h2>
         <span style="font-size:12px;color:#c9d8cf">Isi data diri Anda, dan sistem langsung menerbitkan nomor kartu digital (INX-2026-••••) yang berlaku untuk pinjam buku fisik, reservasi, dan akses penuh e-library.</span>
         <ul class="ck" style="margin-top:6px">
             <li><b style="color:#fff"><x-icon name="check"/> Kartu Anggota Digital Instan</b><span style="color:#c9d8cf">Barcode langsung aktif di dashboard Anda.</span></li>
-            <li><b style="color:#fff"><x-icon name="check"/> Bebas Biaya Pendaftaran</b><span style="color:#c9d8cf">Cukup ber-KTP / berstatus pelajar warga kota.</span></li>
+            <li><b style="color:#fff"><x-icon name="check"/> Bebas Biaya Pendaftaran</b><span style="color:#c9d8cf">Cukup pakai email-npm / berstatus pelajar / warga kota.</span></li>
             <li><b style="color:#fff"><x-icon name="check"/> Denda Gratis untuk Anak &amp; Pelajar</b><span style="color:#c9d8cf">Kebijakan daerah untuk pendukung literasi.</span></li>
         </ul>
     </div>
