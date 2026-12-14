@@ -12,7 +12,7 @@
     $kedaluwarsa = $byStatus('Kedaluwarsa');
 @endphp
 
-<div class="circ-members-page" style="display:grid;grid-template-columns:1fr 340px;gap:20px;max-width:1450px;margin:0 auto">
+<div class="circ-members-page admin-member-page" style="display:grid;grid-template-columns:1fr 340px;gap:20px;max-width:1450px;margin:0 auto">
     <div style="min-width:0">
         <!-- Top Title & Buttons -->
         <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:16px">
@@ -98,12 +98,12 @@
 
         <!-- Main Table -->
         <div style="background:#fff;border:1px solid var(--ln);border-radius:10px;overflow:hidden">
-            <table style="width:100%;border-collapse:collapse;text-align:left;font-size:12px">
+            <table class="admin-member-table" style="width:100%;border-collapse:collapse;text-align:left;font-size:12px">
                 <thead>
                     <tr style="background:#f9fafb;border-bottom:1px solid var(--ln);color:var(--m);font-size:10.5px;font-weight:700">
                         <th style="padding:12px">ANGGOTA &amp; IDENTITAS</th>
-                        <th style="padding:12px">KONTAK &amp; KATEGORI</th>
-                        <th style="padding:12px">PINJAMAN AKTIF</th>
+                        <th style="padding:12px">KONTAK &amp; DOMISILI</th>
+                        <th style="padding:12px">KUOTA &amp; PINJAMAN</th>
                         <th style="padding:12px">STATUS AKUN</th>
                         <th style="padding:12px;text-align:right">AKSI</th>
                     </tr>
@@ -171,7 +171,7 @@
     </div>
 
     <!-- Right Sidebar Detail Anggota -->
-    <div style="background:#fff;border:1px solid var(--ln);border-radius:12px;padding:16px;height:fit-content">
+    <div class="admin-member-sidebar" style="background:#fff;border:1px solid var(--ln);border-radius:12px;padding:16px;height:fit-content">
         <div id="circ-detail-empty" style="display:none;color:var(--m);font-size:12px">Pilih anggota pada tabel untuk melihat detail.</div>
         @forelse($members as $m)
             {{-- Setiap detail di-render server-side; JS hanya menyembunyikan/menampilkan,

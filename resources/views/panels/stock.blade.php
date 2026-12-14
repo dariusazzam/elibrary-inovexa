@@ -168,6 +168,7 @@
                             </td>
                             <td style="padding:12px;text-align:right;white-space:nowrap">
                                 <button type="button" title="Ubah jumlah eksemplar" onclick="stockEditCopies({{ $b['id'] }}, {{ $b['copies'] }}, {{ $b['borrowed'] }})" style="background:none;border:none;cursor:pointer;font-size:14px;margin-right:6px"><x-icon name="pencil"/></button>
+                                <button type="button" title="Ubah nomor inventaris eksemplar" onclick='stockEditInventory({{ $b['id'] }}, @json(implode("|", array_column($b["copyList"] ?? [], "barcode"))))' style="background:none;border:none;cursor:pointer;font-size:14px;margin-right:6px"><x-icon name="scan-line"/></button>
                                 <button type="button" title="Lihat detail" onclick="stockDetail({{ $loop->index }})" style="background:none;border:none;cursor:pointer;font-size:14px"><x-icon name="eye"/></button>
                             </td>
                         </tr>
@@ -203,7 +204,7 @@
         <div class="lbl">MASTER BIBLIOGRAFI • KATALOG</div>
         <h2 style="margin:4px 0 6px">Tambah Judul / Eksemplar Baru</h2>
         <p style="color:var(--m);font-size:12px;line-height:1.5;margin:0 0 16px">Judul baru langsung tersedia untuk dipinjam sesuai jumlah eksemplar yang diisi.</p>
-        <form method="POST" action="{{ route('stock.add') }}">
+        <form method="POST" action="{{ route('stock.add') }}" enctype="multipart/form-data">
             @csrf
             <div class="modal-field">
                 <label>Judul Buku <span style="color:#dc2626">*</span></label>
@@ -226,6 +227,10 @@
                     <input class="modal-input" type="text" name="s" placeholder="mis. Rak Fiksi 02">
                 </div>
                 <div class="modal-field">
+                    <label>Subkategori</label>
+                    <input class="modal-input" type="text" name="sub" placeholder="mis. Novel Sejarah">
+                </div>
+                <div class="modal-field">
                     <label>Klasifikasi DDC</label>
                     <input class="modal-input" type="text" name="ddc" placeholder="mis. 899.221">
                 </div>
@@ -241,6 +246,14 @@
                     <label>Tahun Terbit</label>
                     <input class="modal-input" type="number" name="year" placeholder="{{ date('Y') }}" min="0" max="2100">
                 </div>
+            </div>
+            <div class="modal-field" style="margin-top:12px">
+                <label>Deskripsi Buku</label>
+                <textarea class="modal-input" name="desc" rows="3" placeholder="Ringkasan isi buku..."></textarea>
+            </div>
+            <div class="modal-field" style="margin-top:12px">
+                <label>Cover Buku (JPG/PNG, maks. 4MB)</label>
+                <input class="modal-input" type="file" name="cover_file" accept="image/jpeg,image/png">
             </div>
             <div class="modal-field" style="margin-top:12px">
                 <label>Jumlah Eksemplar <span style="color:#dc2626">*</span></label>
@@ -271,6 +284,23 @@
                 <button class="btn ghost" type="button" onclick="closeModal('copies-modal')">Batal</button>
                 <button class="btn" type="submit" style="background:#153223">Simpan</button>
             </div>
+        </form>
+
+        <hr style="margin:16px 0;border:none;border-top:1px solid var(--ln)">
+        <h3 style="margin:0 0 6px;font-size:13px">Ubah Nomor Inventaris Eksemplar</h3>
+        <p style="color:var(--m);font-size:11.5px;line-height:1.5;margin:0 0 12px">Nomor baru harus unik dan tidak dipakai eksemplar lain.</p>
+        <form method="POST" action="" id="inventory-form">
+            @csrf
+            <div class="modal-field">
+                <label>Nomor Inventaris Lama <span style="color:#dc2626">*</span></label>
+                <input class="modal-input" type="text" name="old_barcode" id="inventory-old" list="inventory-barcodes" required autocomplete="off">
+                <datalist id="inventory-barcodes"></datalist>
+            </div>
+            <div class="modal-field">
+                <label>Nomor Inventaris Baru <span style="color:#dc2626">*</span></label>
+                <input class="modal-input" type="text" name="new_barcode" id="inventory-new" required autocomplete="off">
+            </div>
+            <button class="btn" type="submit" style="background:#153223">Simpan Nomor Inventaris</button>
         </form>
     </div>
 </div>
@@ -342,6 +372,21 @@
             document.getElementById('copies-note').textContent = borrowed > 0
                 ? borrowed + ' eksemplar sedang dipinjam — jumlah tidak boleh kurang dari itu.'
                 : 'Tidak ada eksemplar yang sedang dipinjam.';
+            openModal('copies-modal');
+        };
+
+        window.stockEditInventory = function (id, barcodes) {
+            const form = document.getElementById('inventory-form');
+            form.action = '{{ url('/stok') }}/' + id + '/eksemplar/inventaris';
+            const list = document.getElementById('inventory-barcodes');
+            list.innerHTML = '';
+            (barcodes || '').split('|').filter(Boolean).forEach(code => {
+                const option = document.createElement('option');
+                option.value = code;
+                list.appendChild(option);
+            });
+            document.getElementById('inventory-old').value = '';
+            document.getElementById('inventory-new').value = '';
             openModal('copies-modal');
         };
 

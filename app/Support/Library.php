@@ -115,6 +115,9 @@ class Library
     /** Denda yang sudah diverifikasi/dibayar ke kasir, diindeks "bookId|nama". */
     public array $paidFines = [];
 
+    /** Nominal denda yang baru dibayar sebagian, diindeks "bookId|nama". */
+    public array $partialPayments = [];
+
     /** Status operasional anggota (verifikasi berkas & masa berlaku kartu), diindeks per ID. */
     public array $memberMeta = [];
 
@@ -212,6 +215,11 @@ class Library
             if (! in_array(PHP_SAPI, ['cli', 'phpdbg'], true) && $lib->expandCatalog(70) > 0) {
                 $lib->save();
             }
+        }
+
+        // Reservasi yang siap diambil lebih dari 24 jam otomatis hangus.
+        if ($lib->expireStaleReservations() > 0) {
+            $lib->save();
         }
 
         return $lib;
@@ -895,12 +903,90 @@ class Library
         return null;
     }
 
-    /** Jumlah eksemplar (salinan fisik) sebuah judul. Judul lama tanpa 'copies' dianggap 1. */
+    /** Cari judul berdasarkan ISBN (tanda hubung/spasi diabaikan). */
+    public function findByIsbn(string $isbn): ?array
+    {
+        $needle = preg_replace('/[^0-9a-zA-Z]/', '', $isbn) ?? '';
+
+        if ($needle === '') {
+            return null;
+        }
+
+        foreach ($this->books as $book) {
+            $candidate = preg_replace('/[^0-9a-zA-Z]/', '', (string) ($book['isbn'] ?? '')) ?? '';
+
+            if ($candidate !== '' && strcasecmp($candidate, $needle) === 0) {
+                return $book;
+            }
+        }
+
+        return null;
+    }
+
     public function copies(int $id): int
     {
         $b = $this->book($id);
 
-        return max(1, (int) ($b['copies'] ?? 1));
+        if (is_array($b['copies'] ?? null)) {
+            return max(1, count($b['copies']));
+        }
+
+        return max(1, (int) ($b['copies_total'] ?? $b['copies'] ?? 1));
+    }
+
+    /** Daftar salinan fisik (barcode, status) sebuah judul. @return array<int, array<string, mixed>> */
+    public function copyRows(int $bookId): array
+    {
+        $book = $this->book($bookId);
+
+        return is_array($book['copies'] ?? null) ? array_values($book['copies']) : [];
+    }
+
+    /**
+     * Ubah nomor inventaris/barcode satu salinan. Nomor baru harus unik.
+     *
+     * @return array{ok:bool, message:string}
+     */
+    public function updateInventoryCode(int $bookId, string $oldBarcode, string $newBarcode): array
+    {
+        $oldBarcode = trim($oldBarcode);
+        $newBarcode = trim($newBarcode);
+
+        if ($oldBarcode === '' || $newBarcode === '') {
+            return ['ok' => false, 'message' => 'Nomor inventaris lama dan baru wajib diisi.'];
+        }
+
+        foreach ($this->books as $bi => $book) {
+            if (! is_array($book['copies'] ?? null)) {
+                continue;
+            }
+
+            foreach ($book['copies'] as $copy) {
+                if (strcasecmp((string) ($copy['barcode'] ?? ''), $newBarcode) === 0
+                    && strcasecmp((string) ($copy['barcode'] ?? ''), $oldBarcode) !== 0) {
+                    return ['ok' => false, 'message' => 'Nomor inventaris "'.$newBarcode.'" sudah dipakai eksemplar lain.'];
+                }
+            }
+        }
+
+        foreach ($this->books as $bi => $book) {
+            if ((int) ($book['id'] ?? 0) !== $bookId || ! is_array($book['copies'] ?? null)) {
+                continue;
+            }
+
+            foreach ($book['copies'] as $ci => $copy) {
+                if (strcasecmp((string) ($copy['barcode'] ?? ''), $oldBarcode) !== 0) {
+                    continue;
+                }
+
+                $this->books[$bi]['copies'][$ci]['barcode'] = $newBarcode;
+                $this->logAudit('Katalog', 'Petugas Sirkulasi', 'Ubah Nomor Inventaris', 'Barcode '.$oldBarcode.' diubah menjadi '.$newBarcode.' pada "'.($book['t'] ?? 'Buku').'".');
+
+                return ['ok' => true, 'message' => 'Nomor inventaris diubah menjadi '.$newBarcode.'.'];
+            }
+        }
+
+        return ['ok' => false, 'message' => 'Nomor inventaris lama tidak ditemukan pada judul ini.'];
     }
 
     /** Berapa eksemplar judul ini yang sedang dipinjam. */
@@ -1271,6 +1357,7 @@ class Library
     public function damageFineFor(?string $condition): int
     {
         return match ($condition) {
+            'hilang' => (int) ($this->cfg['lost_charge'] ?? 100000),
             'rusak_berat' => (int) ($this->cfg['damage_fine_heavy'] ?? 75000),
             'rusak', 'rusak_ringan' => (int) ($this->cfg['damage_fine'] ?? 25000),
             default => 0,
@@ -1281,6 +1368,7 @@ class Library
     public function conditionLabel(?string $condition): string
     {
         return match ($condition) {
+            'hilang' => 'Hilang',
             'rusak_berat' => 'Rusak Berat',
             'rusak', 'rusak_ringan' => 'Rusak Ringan',
             default => 'Baik',
@@ -1301,6 +1389,45 @@ class Library
             'total' => (int) ($data['total'] ?? 0),
             'at' => now()->timestamp,
         ];
+    }
+
+    /** Catat nomor buku pengganti untuk transaksi hilang/rusak terakhir. */
+    public function attachReplacement(int $bookId, string $who, string $code): bool
+    {
+        $code = trim($code);
+
+        if ($code === '') {
+            return false;
+        }
+
+        for ($i = count($this->fineRecords) - 1; $i >= 0; $i--) {
+            $record = $this->fineRecords[$i];
+
+            if ((int) ($record['b'] ?? 0) === $bookId && ($record['w'] ?? '') === $who) {
+                $this->fineRecords[$i]['replacement_code'] = $code;
+                $this->fineRecords[$i]['replaced_at'] = now()->timestamp;
+                $this->logAudit('Sirkulasi', $who, 'Penggantian Buku', 'Penggantian "'.$code.'" dicatat untuk buku #'.$bookId.'.');
+
+                return true;
+            }
+        }
+
+        $this->fineRecords[] = [
+            'id' => $this->nextFineRecordId(),
+            'b' => $bookId,
+            'w' => $who,
+            'late_days' => 0,
+            'late_fine' => 0,
+            'damage_fine' => 0,
+            'condition' => 'hilang',
+            'total' => 0,
+            'replacement_code' => $code,
+            'replaced_at' => now()->timestamp,
+            'at' => now()->timestamp,
+        ];
+        $this->logAudit('Sirkulasi', $who, 'Penggantian Buku', 'Penggantian "'.$code.'" dicatat untuk buku #'.$bookId.'.');
+
+        return true;
     }
 
     /** Riwayat denda milik satu anggota, terbaru lebih dahulu. */
@@ -1332,6 +1459,16 @@ class Library
         return $max + 1;
     }
 
+    public function nextReservationId(): int
+    {
+        $max = 0;
+        foreach ($this->resv as $record) {
+            $max = max($max, (int) ($record['id'] ?? 0));
+        }
+
+        return $max + 1;
+    }
+
     public function rp(int $n): string
     {
         return 'Rp '.number_format($n, 0, ',', '.');
@@ -1340,12 +1477,72 @@ class Library
     public function hasReservation(int $bookId, string $who): bool
     {
         foreach ($this->resv as $r) {
-            if ($r['b'] === $bookId && $r['w'] === $who && ($r['status'] ?? '') !== 'cancelled') {
+            $status = $r['status'] ?? 'waiting';
+            if ($r['b'] === $bookId && $r['w'] === $who && ! in_array($status, ['cancelled', 'expired', 'completed'], true)) {
                 return true;
             }
         }
 
         return false;
+    }
+
+    /** Reservasi aktif terbaru milik anggota (bila ada). */
+    public function reservationFor(int $bookId, string $who): ?array
+    {
+        foreach ($this->resv as $r) {
+            $status = $r['status'] ?? 'waiting';
+            if ($r['b'] === $bookId && $r['w'] === $who && ! in_array($status, ['cancelled', 'expired', 'completed'], true)) {
+                return $r;
+            }
+        }
+
+        return null;
+    }
+
+    /** Ubah status satu reservasi (berdasarkan buku + anggota), tanpa menghapus riwayat. */
+    public function updateReservationFor(int $bookId, string $who, string $status, array $extra = []): bool
+    {
+        foreach ($this->resv as $index => $reservation) {
+            $current = $reservation['status'] ?? 'waiting';
+            if ((int) ($reservation['b'] ?? 0) !== $bookId || ($reservation['w'] ?? '') !== $who
+                || in_array($current, ['cancelled', 'expired', 'completed'], true)) {
+                continue;
+            }
+
+            $this->resv[$index] = array_merge($reservation, ['status' => $status], $extra);
+
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * Tandai reservasi yang sudah "ready" lebih dari 24 jam sebagai hangus.
+     * Dipanggil setiap kali data dimuat agar status mengikuti waktu nyata.
+     */
+    public function expireStaleReservations(): int
+    {
+        $now = now()->timestamp;
+        $expired = 0;
+
+        foreach ($this->resv as $index => $reservation) {
+            if (($reservation['status'] ?? '') !== 'ready') {
+                continue;
+            }
+
+            $readyAt = (int) ($reservation['ready_at'] ?? 0);
+            if ($readyAt <= 0 || $now - $readyAt < 86400) {
+                continue;
+            }
+
+            $this->resv[$index] = array_merge($reservation, ['status' => 'expired', 'expired_at' => $now]);
+            $key = $this->rowKey((int) ($reservation['b'] ?? 0), (string) ($reservation['w'] ?? ''));
+            unset($this->resvMeta[$key], $this->resvLocations[$key]);
+            $expired++;
+        }
+
+        return $expired;
     }
 
     public function cancelReservation(int $id, string $who): bool
@@ -1355,8 +1552,13 @@ class Library
                 continue;
             }
 
-            unset($this->resv[$index]);
-            $this->resv = array_values($this->resv);
+            if (in_array($reservation['status'] ?? 'waiting', ['cancelled', 'expired', 'completed'], true)) {
+                return false;
+            }
+
+            $this->resv[$index] = array_merge($reservation, ['status' => 'cancelled', 'cancelled_at' => now()->timestamp]);
+            $key = $this->rowKey((int) ($reservation['b'] ?? 0), $who);
+            unset($this->resvMeta[$key], $this->resvLocations[$key]);
             $this->logAudit('Reservasi', $who, 'Batalkan Reservasi', 'Membatalkan antrean buku #'.($reservation['b'] ?? ''));
 
             return true;
@@ -1495,6 +1697,10 @@ class Library
     /** Nama berkas sampul koleksi, dicocokkan dengan judul buku di folder foto. */
     public function coverFor(array $book): ?string
     {
+        if (! empty($book['cover']) && is_string($book['cover']) && is_file(public_path('foto/'.$book['cover']))) {
+            return $book['cover'];
+        }
+
         $title = $this->normalizeCoverName((string) ($book['t'] ?? ''));
 
         if ($title === '') {
@@ -1598,6 +1804,47 @@ class Library
         $this->paidFines[$this->rowKey($bookId, $who)] = $method;
     }
 
+    /** Nominal denda yang sudah dibayar sebagian untuk pinjaman ini. */
+    public function partialPaidAmount(int $bookId, string $who): int
+    {
+        return (int) ($this->partialPayments[$this->rowKey($bookId, $who)] ?? 0);
+    }
+
+    /**
+     * Terima pembayaran denda penuh atau sebagian.
+     *
+     * @return array{ok:bool, paid:int, remaining:int, message:string}
+     */
+    public function payFine(int $bookId, string $who, int $total, int $amount, string $method = 'Tunai'): array
+    {
+        $key = $this->rowKey($bookId, $who);
+        $already = $this->partialPaidAmount($bookId, $who);
+        $remaining = max(0, $total - $already);
+        $amount = max(0, min($amount > 0 ? $amount : $remaining, $remaining));
+
+        if ($remaining <= 0) {
+            return ['ok' => false, 'paid' => $already, 'remaining' => 0, 'message' => 'Denda ini sudah lunas.'];
+        }
+
+        $paid = $already + $amount;
+
+        if ($paid >= $total) {
+            $this->markFinePaid($bookId, $who, $method);
+            unset($this->partialPayments[$key]);
+
+            return ['ok' => true, 'paid' => $total, 'remaining' => 0, 'message' => 'Denda '.$this->rp($total).' lunas ('.$method.').'];
+        }
+
+        $this->partialPayments[$key] = $paid;
+
+        return [
+            'ok' => true,
+            'paid' => $paid,
+            'remaining' => $total - $paid,
+            'message' => 'Pembayaran sebagian '.$this->rp($amount).' diterima. Sisa denda '.$this->rp($total - $paid).'.',
+        ];
+    }
+
     // ---------------------------------------------------------------------
     // Direktori anggota: status verifikasi & masa berlaku kartu
     // ---------------------------------------------------------------------
@@ -1633,9 +1880,13 @@ class Library
             return 'Ditangguhkan';
         }
 
-        $expires = $this->memberMeta[$id]['expires'] ?? null;
+        $expires = $this->memberMeta[$id]['expires'] ?? ($user['valid_until_raw'] ?? null);
         if ($expires && Carbon::parse($expires)->isPast()) {
             return 'Kedaluwarsa';
+        }
+
+        if (($user['status_filter'] ?? '') === 'verify') {
+            return 'Perlu Verifikasi';
         }
 
         if (($this->memberMeta[$id]['verified'] ?? true) === false) {
@@ -1655,17 +1906,20 @@ class Library
             $profile = $this->memberProfiles[$id] ?? [];
             $meta = $this->memberMeta[$id] ?? [];
 
+            $directoryPhone = (string) ($user['phone'] ?? '');
+            $directoryAddress = (string) ($user['address'] ?? '');
+
             $rows[] = [
                 'index' => $index,
                 'id' => $id,
                 'name' => $name,
                 'role' => $user['r'] ?? 'Anggota',
-                'nik' => $profile['nik'] ?? '',
-                'email' => $profile['email'] ?? '',
-                'phone' => $profile['phone'] ?? '',
-                'category' => $profile['category'] ?? 'Umum',
-                'address' => $profile['address'] ?? '',
-                'reg_date' => $profile['reg_date'] ?? '',
+                'nik' => $profile['nik'] ?? ($user['nik_raw'] ?? ''),
+                'email' => $profile['email'] ?? ($user['email'] ?? ''),
+                'phone' => $profile['phone'] ?? ($directoryPhone === '-' ? '' : $directoryPhone),
+                'category' => $profile['category'] ?? ($user['category_title'] ?? 'Umum'),
+                'address' => $profile['address'] ?? ($directoryAddress === 'Belum dilengkapi' ? '' : $directoryAddress),
+                'reg_date' => $profile['reg_date'] ?? ($user['reg_date'] ?? ''),
                 'source' => $profile['source'] ?? '',
                 'on' => $user['on'] ?? true,
                 'loans' => $this->activeLoanCount($name),
@@ -1890,7 +2144,7 @@ class Library
      *
      * @return array{fine:int, who:string, ok:bool}
      */
-    public function returnNow(int $bookId, string $who, string $method = 'Tunai', string $condition = 'baik'): array
+    public function returnNow(int $bookId, string $who, string $method = 'Tunai', string $condition = 'baik', ?int $amount = null): array
     {
         // Catat dulu supaya denda dihitung dari jatuh tempo pinjaman tersebut.
         $due = null;
@@ -1902,18 +2156,34 @@ class Library
         }
 
         $fine = $this->giveBack($bookId, $who, $condition);
+        $payment = null;
+        $remaining = 0;
+
         if ($fine > 0) {
-            $this->markFinePaid($bookId, $who, $method);
+            $result = $this->payFine($bookId, $who, $fine, $amount ?? $fine, $method);
+            $payment = $result['message'];
+            $remaining = $result['remaining'];
         }
 
-        return ['fine' => $fine, 'who' => $who, 'ok' => $due !== null];
+        return ['fine' => $fine, 'who' => $who, 'ok' => $due !== null, 'payment' => $payment, 'remaining' => $remaining];
     }
 
     /** @param array<string, string|int> $meta */
     public function addBook(string $title, string $author, array $meta = []): void
     {
         $id = ++$this->lastId;
-        $this->books[] = [
+        $copiesCount = max(1, (int) ($meta['copies'] ?? 1));
+        $copies = [];
+
+        for ($i = 1; $i <= $copiesCount; $i++) {
+            $copies[] = [
+                'barcode' => 'INX-EK-'.str_pad((string) $id, 4, '0', STR_PAD_LEFT).'-'.str_pad((string) $i, 2, '0', STR_PAD_LEFT),
+                'status' => 'Di Rak',
+                'rfid' => 'ISO 15693 · Verified',
+            ];
+        }
+
+        $book = [
             'id' => $id,
             't' => $title,
             'a' => $author,
@@ -1925,12 +2195,24 @@ class Library
             'publisher' => 'Inovexa Press',
             'year' => (int) date('Y'),
             'edition' => 'Cetakan Pertama ('.date('Y').')',
-            'copies_total' => 1,
+            'copies_total' => $copiesCount,
             'status' => 'terverifikasi',
-            'copies' => [
-                ['barcode' => 'INX-EK-'.str_pad((string) $id, 4, '0', STR_PAD_LEFT).'-01', 'status' => 'Di Rak', 'rfid' => 'ISO 15693 · Verified'],
-            ],
+            'copies' => $copies,
         ];
+
+        foreach (['c', 's', 'sub', 'desc', 'cover', 'isbn', 'ddc', 'publisher'] as $key) {
+            $value = trim((string) ($meta[$key] ?? ''));
+
+            if ($value !== '') {
+                $book[$key] = $value;
+            }
+        }
+
+        if ((int) ($meta['year'] ?? 0) > 0) {
+            $book['year'] = (int) $meta['year'];
+        }
+
+        $this->books[] = $book;
         $this->logAudit('Katalog', 'Super Admin / Staf', 'Tambah Buku Baru', 'Menambahkan judul baru "'.$title.'"');
     }
 
@@ -2104,7 +2386,18 @@ class Library
         }
         foreach ($this->books as $i => $b) {
             if ($b['id'] === $bookId) {
-                $this->books[$i]['copies'] = $copies;
+                $existing = is_array($b['copies'] ?? null) ? $b['copies'] : [];
+                $copiesList = array_slice($existing, 0, min($copies, count($existing)));
+
+                while (count($copiesList) < $copies) {
+                    $copiesList[] = [
+                        'barcode' => 'INX-EK-'.str_pad((string) $bookId, 4, '0', STR_PAD_LEFT).'-'.str_pad((string) (count($copiesList) + 1), 2, '0', STR_PAD_LEFT),
+                        'status' => 'Di Rak',
+                    ];
+                }
+
+                $this->books[$i]['copies_total'] = $copies;
+                $this->books[$i]['copies'] = $copiesList;
 
                 return true;
             }
@@ -2488,6 +2781,9 @@ class Library
         foreach ($this->resv as $idx => $r) {
             if ($r['id'] === $id) {
                 $this->resv[$idx]['status'] = $status;
+                if ($status === 'ready') {
+                    $this->resv[$idx]['ready_at'] = now()->timestamp;
+                }
                 $book = $this->book($r['b']);
                 $statusLabels = [
                     'ready' => 'Siap Ambil di Hold Shelf',
@@ -2507,7 +2803,7 @@ class Library
 
     public function createReservationAdmin(string $who, int $bookId, string $channel = 'WhatsApp'): array
     {
-        $id = count($this->resv) + 1;
+        $id = $this->nextReservationId();
         $code = 'RES-'.date('Y').'-'.str_pad((string) rand(10, 9999), 4, '0', STR_PAD_LEFT);
         $newResv = [
             'id' => $id,
@@ -2516,6 +2812,7 @@ class Library
             'w' => $who,
             'd' => Carbon::today()->addHours(24)->translatedFormat('d M Y, H:i').' WIB',
             'status' => 'ready',
+            'ready_at' => now()->timestamp,
             'channel' => $channel,
             'locker_code' => 'LOKER-'.chr(65 + rand(0, 3)).str_pad((string) rand(1, 12), 2, '0', STR_PAD_LEFT),
             'created_at' => Carbon::now()->translatedFormat('d M Y, H:i'),
@@ -2604,12 +2901,13 @@ class Library
             $borrowed = $this->borrowedCount($b['id']);
             $copies = $this->copies($b['id']);
 
-            return $b + [
+            return array_merge($b, [
                 'copies' => $copies,
+                'copyList' => is_array($b['copies'] ?? null) ? array_values($b['copies']) : [],
                 'borrowed' => $borrowed,
                 'available' => max(0, $copies - $borrowed),
                 'availablePct' => $copies > 0 ? (int) round(max(0, $copies - $borrowed) / $copies * 100) : 0,
-            ];
+            ]);
         }, $this->books);
     }
 
@@ -2924,7 +3222,7 @@ class Library
      *
      * @return array{ok:bool, message:string, fine:int}
      */
-    public function verifyDrop(int $bookId, string $who, string $method = 'Tunai', string $condition = 'baik'): array
+    public function verifyDrop(int $bookId, string $who, string $method = 'Tunai', string $condition = 'baik', ?int $amount = null): array
     {
         foreach ($this->dropBox as $i => $item) {
             if ($item['b'] !== $bookId || $item['w'] !== $who) {
@@ -2934,8 +3232,9 @@ class Library
             $lateFine = (int) ($item['fine'] ?? 0);
             $damageFine = $this->damageFineFor($condition);
             $fine = $lateFine + $damageFine;
+            $payment = null;
+            $remaining = 0;
             if ($fine > 0) {
-                $this->markFinePaid($bookId, $who, $method);
                 $this->recordFine([
                     'b' => $bookId,
                     'w' => $who,
@@ -2945,6 +3244,9 @@ class Library
                     'condition' => $condition,
                     'total' => $fine,
                 ]);
+                $result = $this->payFine($bookId, $who, $fine, $amount ?? $fine, $method);
+                $payment = $result['message'];
+                $remaining = $result['remaining'];
             }
             unset($this->dropBox[$i]);
             $this->dropBox = array_values($this->dropBox);
@@ -2952,8 +3254,10 @@ class Library
             return [
                 'ok' => true,
                 'fine' => $fine,
+                'remaining' => $remaining,
+                'payment' => $payment,
                 'message' => '"'.($book['t'] ?? 'Eksemplar').'" terverifikasi kembali'
-                    .($fine > 0 ? ' — denda '.$this->rp($fine).' ('.$method.')' : ' tanpa denda').'.',
+                    .($fine > 0 ? ' — '.($payment ?? 'denda '.$this->rp($fine)) : ' tanpa denda').'.',
             ];
         }
 
@@ -3215,17 +3519,19 @@ class Library
         $locker = sprintf('GATE B - %03d', $unit);
         $pin = str_pad((string) random_int(1000, 9999), 4, '0', STR_PAD_LEFT);
 
-        // Batas ambil standar: 2 x 24 jam sejak ditempatkan. Aturan auto-batal
+        // Batas ambil standar: 24 jam sejak ditempatkan. Aturan auto-batal
         // bergantung pada nilai ini, jadi jangan dibiarkan kosong.
         $deadline = $deadline && $deadline !== 'Belum ditentukan'
             ? $deadline
-            : Carbon::now()->addDays(2)->translatedFormat('d M Y, H:i').' WIB';
+            : Carbon::now()->addDay()->translatedFormat('d M Y, H:i').' WIB';
 
         $this->resvMeta[$this->rowKey($bookId, $who)] = [
             'locker' => $locker,
             'pin' => $pin,
             'deadline' => $deadline,
         ];
+
+        $this->updateReservationFor($bookId, $who, 'ready', ['ready_at' => now()->timestamp]);
         $this->setReservationLocation($bookId, $who, $locker);
 
         return ['ok' => true, 'message' => 'Reservasi ditempatkan di '.$locker.' (PIN '.$pin.').', 'locker' => $locker, 'pin' => $pin];
@@ -3331,7 +3637,7 @@ class Library
         }
 
         $trx = $this->lend($who, $bookId);
-        $this->cancelReservation($bookId, $who);
+        $this->updateReservationFor($bookId, $who, 'completed', ['completed_at' => now()->timestamp]);
         unset($this->resvMeta[$this->rowKey($bookId, $who)]);
         unset($this->resvLocations[$this->rowKey($bookId, $who)]);
 
@@ -3346,7 +3652,7 @@ class Library
         }
 
         $book = $this->book($bookId);
-        $this->cancelReservation($bookId, $who);
+        $this->updateReservationFor($bookId, $who, 'cancelled', ['cancelled_at' => now()->timestamp]);
         unset($this->resvMeta[$this->rowKey($bookId, $who)]);
         unset($this->resvLocations[$this->rowKey($bookId, $who)]);
 
@@ -3367,7 +3673,7 @@ class Library
 
         $message = $siap
             ? 'Reservasi "'.$title.'" sudah siap diambil'
-                .($locker !== '' ? ' di '.$locker : '').'. Batas pengambilan 2 x 24 jam.'
+                .($locker !== '' ? ' di '.$locker : '').'. Batas pengambilan 24 jam.'
             : 'Reservasi "'.$title.'" masih dalam antrean. Kami kabari begitu tersedia.';
 
         $this->recordBroadcast([
@@ -3408,7 +3714,16 @@ class Library
             }
         }
 
-        $this->resv[] = ['b' => $bookId, 'w' => $who, 'd' => 'Hari ini, '.Carbon::now()->format('H:i').' WIB'];
+        $this->resv[] = [
+            'id' => $this->nextReservationId(),
+            'code' => 'RES-'.date('Y').'-'.str_pad((string) rand(10, 9999), 4, '0', STR_PAD_LEFT),
+            'b' => $bookId,
+            'w' => $who,
+            'd' => 'Hari ini, '.Carbon::now()->format('H:i').' WIB',
+            'status' => $this->out($bookId) ? 'waiting' : 'ready',
+            'created_at' => Carbon::now()->translatedFormat('d M Y, H:i'),
+            'ready_at' => $this->out($bookId) ? null : now()->timestamp,
+        ];
 
         return ['ok' => true, 'message' => 'Reservasi '.$who.' untuk "'.$book['t'].'" dicatat'
             .($this->out($bookId) ? ' (masuk antrean).' : ' — buku tersedia di rak.')];
@@ -3426,6 +3741,10 @@ class Library
         $rows = [];
 
         foreach ($this->resv as $r) {
+            if (in_array($r['status'] ?? 'waiting', ['cancelled', 'expired', 'completed'], true)) {
+                continue;
+            }
+
             $book = $this->book($r['b']);
             if (! $book) {
                 continue;

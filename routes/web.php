@@ -96,6 +96,7 @@ Route::middleware(EnsureRole::class.':admin,super')->group(function () {
     Route::post('/admin/member/{nia}/extend', [DashboardController::class, 'adminExtendMember'])->name('admin.member.extend');
 
     Route::post('/stok/{book}/eksemplar', [DashboardController::class, 'updateCopies'])->whereNumber('book')->name('stock.copies');
+    Route::post('/stok/{book}/eksemplar/inventaris', [DashboardController::class, 'updateInventoryCode'])->whereNumber('book')->name('stock.copies.inventory');
     Route::get('/stok/unduh', [DashboardController::class, 'exportCollectionCsv'])->name('stock.export');
     Route::get('/stok/cetak-label', [DashboardController::class, 'printCollectionLabels'])->name('stock.labels.print');
     Route::get('/katalog/impor/template', [DashboardController::class, 'downloadBookTemplate'])->name('books.import.template');

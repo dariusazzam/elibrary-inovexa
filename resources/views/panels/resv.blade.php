@@ -37,7 +37,7 @@
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#4b5563" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
                     </div>
                     <div class="resv-wait-text">
-                        <b>Masa Tunggu Ambil:</b> 2x24 jam setelah status berubah menjadi <span class="text-green-bold">Siap Diambil</span> di loket.
+                        <b>Masa Tunggu Ambil:</b> 24 jam setelah status berubah menjadi <span class="text-green-bold">Siap Diambil</span> di loket.
                     </div>
                 </div>
 
@@ -111,14 +111,14 @@
                         <div class="resv-step-num">3</div>
                         <div class="resv-step-content">
                             <b>Pindai &amp; Ambil Mandiri</b>
-                            <p>Tunjukkan QR Pass pada scanner Smart Locker Gate B atau Meja Sirkulasi L1. 1 sebelum batas waktu 48 jam berakhir.</p>
+                            <p>Tunjukkan QR Pass pada scanner Smart Locker Gate B atau Meja Sirkulasi L1. 1 sebelum batas waktu 24 jam berakhir.</p>
                         </div>
                     </div>
                 </div>
 
                 <div class="resv-auto-cancel-note">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#b45309" stroke-width="2"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-                    <span>Pemesanan akan <b>dibatalkan otomatis</b> jika tidak diambil dalam tempo 48 jam.</span>
+                    <span>Pemesanan akan <b>dibatalkan otomatis</b> jika tidak diambil dalam tempo 24 jam.</span>
                 </div>
             </div>
         </div>
@@ -128,13 +128,76 @@
             <div class="resv-right-header">
                 <div>
                     <h2 class="resv-right-title">Daftar Reservasi Anda</h2>
-                    <span class="resv-right-count">2 Judul Berjalan</span>
+                    <span class="resv-right-count">{{ count($mr) }} Judul Reservasi</span>
                 </div>
                 <div class="resv-right-updated">
                     Diperbarui: 16 Okt 2026, 10:45 WIB
                 </div>
             </div>
 
+            {{-- Daftar reservasi anggota, termasuk riwayat batal/hangus --}}
+            @forelse($mr as $r)
+                @php
+                    $book = $lib->book((int) ($r['b'] ?? 0));
+                    $status = $r['status'] ?? 'waiting';
+                    $lockerMeta = $lib->lockerFor((int) ($r['b'] ?? 0), $r['w'] ?? '');
+                    $isFinal = in_array($status, ['cancelled', 'expired', 'completed'], true);
+                    $badge = $status === 'ready' ? 'resv-status-badge-green' : 'resv-status-badge-amber';
+                    $dot = $status === 'ready' ? 'resv-status-dot-green' : 'resv-status-dot-amber';
+                    $statusText = match ($status) {
+                        'ready' => 'Siap Diambil'.($lockerMeta ? ' di '.$lockerMeta['locker'] : ''),
+                        'cancelled' => 'Dibatalkan',
+                        'expired' => 'Hangus — melewati batas 24 jam',
+                        'completed' => 'Selesai Diambil',
+                        default => $lib->out((int) ($r['b'] ?? 0)) ? 'Menunggu Pengembalian Pemustaka' : 'Siap Diambil',
+                    };
+                @endphp
+                <div class="resv-reservation-card">
+                    <div class="resv-res-card-top">
+                        <div class="{{ $badge }}">
+                            <span class="{{ $dot }}"></span>
+                            {{ $statusText }}
+                        </div>
+                        <div class="resv-res-code">{{ $r['code'] ?? 'RES-'.($r['id'] ?? '—') }}</div>
+                    </div>
+                    <div class="resv-res-card-body">
+                        @if($book && ($cover = $lib->coverFor($book)))
+                            <img class="resv-book-cover-custom" src="{{ asset('foto/'.$cover) }}" alt="Sampul {{ $book['t'] }}">
+                        @endif
+                        <div class="resv-book-info-main">
+                            <h3 class="resv-book-title-bold">{{ $book['t'] ?? 'Judul tidak ditemukan' }}</h3>
+                            <p class="resv-book-author-meta">{{ $book['a'] ?? '' }}{{ ! empty($book['publisher']) ? ' • '.$book['publisher'] : '' }}{{ ! empty($book['year']) ? ' ('.$book['year'].')' : '' }}</p>
+                            <div class="resv-book-barcode-row">
+                                <span>Kode: <b>{{ $r['code'] ?? '—' }}</b></span>
+                                <span class="resv-dot-sep">•</span>
+                                <span>Batas Ambil: <b>{{ $r['d'] ?? '—' }}</b></span>
+                            </div>
+                            <div class="resv-res-actions-row">
+                                <div class="resv-btn-group-left">
+                                    @if($status === 'ready' && $lockerMeta)
+                                        <button type="button" class="resv-btn-dark-pill" onclick="toast('QR Pass dan PIN {{ $lockerMeta['pin'] }} ditampilkan')">Tampilkan QR &amp; PIN Loker</button>
+                                    @else
+                                        <span class="resv-btn-light-pill" style="cursor:default">{{ $status === 'waiting' ? 'Menunggu buku kembali ke rak' : ($status === 'expired' ? 'Reservasi hangus otomatis' : ($status === 'cancelled' ? 'Reservasi dibatalkan' : 'Selesai')) }}</span>
+                                    @endif
+                                </div>
+                                @if(! $isFinal)
+                                    <form method="POST" action="{{ route('reserve.cancel', (int) ($r['id'] ?? 0)) }}" onsubmit="return confirm('Batalkan reservasi ini?')">
+                                        @csrf
+                                        @method('DELETE')
+                                        <button type="submit" class="resv-btn-cancel-link">Batalkan Reservasi</button>
+                                    </form>
+                                @endif
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            @empty
+                <div class="resv-reservation-card">
+                    <div class="resv-res-card-body" style="padding:16px;color:var(--m);font-size:12px">Belum ada reservasi. Reservasi dapat dibuat saat semua eksemplar buku sedang dipinjam.</div>
+                </div>
+            @endforelse
+
+            @if(false)
             {{-- Kartu Reservasi 1: Atomic Habits (Siap Diambil) --}}
             <div class="resv-reservation-card">
                 <div class="resv-res-card-top">
@@ -259,6 +322,8 @@
                 </div>
             </div>
 
+            @endif
+
             {{-- Notifikasi Terhubung Otomatis --}}
             <div class="resv-auto-notify-box">
                 <div class="resv-notify-bell-icon">
@@ -338,7 +403,7 @@
         <div class="resv-footer-links">
             <a href="javascript:void(0)" onclick="openModal('contact-modal')">Bantuan Sirkulasi</a>
             <span>•</span>
-            <a href="javascript:void(0)" onclick="toast('Ketentuan reservasi: Maksimal 2 judul aktif, masa simpan loker 2x24 jam.')">Tata Tertib &amp; Sanksi Denda</a>
+            <a href="javascript:void(0)" onclick="toast('Ketentuan reservasi: Maksimal 2 judul aktif, masa simpan loker 24 jam.')">Tata Tertib &amp; Sanksi Denda</a>
             <span>•</span>
             <span>Versi 4.2.1 - Prod</span>
         </div>

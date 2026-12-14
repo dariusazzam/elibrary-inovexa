@@ -442,7 +442,16 @@
                     <option value="baik">Baik — tanpa denda kerusakan</option>
                     <option value="rusak_ringan">Rusak Ringan — denda Rp 25.000</option>
                     <option value="rusak_berat">Rusak Berat — denda Rp 75.000</option>
+                    <option value="hilang">Hilang — ganti rugi Rp 100.000</option>
                 </select>
+            </div>
+            <div class="modal-field">
+                <label class="modal-label" for="kiosk-replacement">Buku Pengganti <span style="font-weight:400;color:var(--m)">(isi bila hilang/rusak)</span></label>
+                <input class="modal-input" type="text" name="replacement_code" id="kiosk-replacement" placeholder="Kode/barcode buku pengganti">
+            </div>
+            <div class="modal-field">
+                <label class="modal-label" for="kiosk-paid">Nominal Dibayar <span style="font-weight:400;color:var(--m)">(opsional, untuk pembayaran sebagian)</span></label>
+                <input class="modal-input" type="number" name="paid" id="kiosk-paid" min="0" placeholder="mis. 2000 — kosongkan untuk lunas">
             </div>
             <div id="kiosk-note" style="background:#f9fafb;border:1px solid var(--ln);border-radius:8px;padding:10px;font-size:11.5px;color:var(--m);margin-bottom:14px">Pilih anggota untuk melihat kuota peminjaman.</div>
             <div class="modal-footer" style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
@@ -489,7 +498,10 @@
                                 <option value="baik">Baik</option>
                                 <option value="rusak_ringan">Rusak ringan (+Rp25rb)</option>
                                 <option value="rusak_berat">Rusak berat (+Rp75rb)</option>
+                                <option value="hilang">Hilang (+Rp100rb)</option>
                             </select>
+                            <input type="text" name="replacement_code" placeholder="Kode pengganti" style="width:110px;border:1px solid var(--ln);border-radius:7px;font-size:11px;padding:6px 8px">
+                            <input type="number" name="paid" min="0" placeholder="Bayar (Rp)" style="width:100px;border:1px solid var(--ln);border-radius:7px;font-size:11px;padding:6px 8px">
                             <button type="submit" style="background:#153223;color:#fff;border:none;padding:7px 12px;border-radius:7px;font-size:11px;font-weight:700;cursor:pointer">Verifikasi</button>
                         </form>
                     </div>
@@ -554,8 +566,12 @@
                 </select>
             </div>
             <div class="modal-field">
+                <label class="modal-label" for="trx-isbn">Atau Pindai / Isi ISBN <span style="font-weight:400;color:var(--m)">(opsional)</span></label>
+                <input class="modal-input" type="text" name="isbn" id="trx-isbn" placeholder="Contoh: 978-979-3062-79-2">
+            </div>
+            <div class="modal-field">
                 <label class="modal-label" for="trx-book">Eksemplar Buku</label>
-                <select class="modal-select" name="b" id="trx-book" required>
+                <select class="modal-select" name="b" id="trx-book">
                     <option value="">-- Pilih judul yang tersedia --</option>
                     @foreach($availableBooks as $cb)
                         <option value="{{ $cb['id'] }}">{{ $cb['t'] }} — {{ $cb['available'] }} eksemplar di rak</option>

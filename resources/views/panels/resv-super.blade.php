@@ -73,7 +73,7 @@
                     <svg width="15" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2"/><path d="M9 2h6"/></svg>
                 </span>
             </div>
-            <div class="sx-kpi-value">48 Jam <small class="sage">Tepat Waktu 94.2%</small></div>
+            <div class="sx-kpi-value">24 Jam <small class="sage">Tepat Waktu 94.2%</small></div>
             <div class="sx-kpi-sub">Auto-cancel aktif jika melewati grace period</div>
             <div class="sx-kpi-track"><i class="orange" style="width:94%"></i></div>
         </article>
@@ -156,7 +156,7 @@
                             </div>
                             <div>
                                 <div class="sx-mini-label mute">Durasi Hold Shelf</div>
-                                <div class="sx-row"><span class="value">48 Jam (2 Hari)</span></div>
+                                <div class="sx-row"><span class="value">24 Jam (1 Hari)</span></div>
                             </div>
                         </div>
                     </div>
