@@ -42,7 +42,29 @@
     </div>
 </div>
 
-<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;font-size:11.5px;margin-bottom:14px;background:#f9fafb;padding:10px;border-radius:8px">
+@if(! empty($b['desc']))
+    <div style="margin-bottom:12px;background:#f9fafb;border-radius:8px;padding:10px;font-size:11px;color:var(--m);line-height:1.5">
+        <b style="color:var(--t);display:block;margin-bottom:2px">Deskripsi</b>
+        {{ $b['desc'] }}
+    </div>
+@endif
+
+@if(! empty($b['copyList']))
+    <div style="margin-bottom:14px">
+        <div style="font-size:11px;font-weight:700;color:var(--t);margin-bottom:6px">EKSEMPLAR &amp; BARCODE</div>
+        <div style="display:flex;flex-direction:column;gap:6px">
+            @foreach($b['copyList'] as $copy)
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;background:#f9fafb;border-radius:6px;padding:6px 8px">
+                    <div style="min-width:0">
+                        <b style="font-size:10.5px;font-family:monospace">{{ $copy['barcode'] ?? '—' }}</b><br>
+                        <small style="color:var(--m);font-size:9.5px">{{ $copy['status'] ?? 'Di Rak' }}</small>
+                    </div>
+                    <div style="background:#fff;padding:2px;border-radius:3px;line-height:0">{!! $lib->barcodeSvg((string) ($copy['barcode'] ?? $lib->copyCode($b['id'])), 1, 22) !!}</div>
+                </div>
+            @endforeach
+        </div>
+    </div>
+@endif
     <div>
         <span style="color:var(--m);font-size:10px;display:block">Klasifikasi DDC</span>
         <b>{{ ($b['ddc'] ?? '') !== '' ? $b['ddc'] : '—' }}</b>

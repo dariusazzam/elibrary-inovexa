@@ -10,6 +10,7 @@ use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -344,9 +345,32 @@ class DashboardController extends Controller
         $lib = Library::load();
         $who = trim((string) $request->input('w'));
         $book = (int) $request->input('b');
+        $isbn = trim((string) $request->input('isbn', ''));
+
+        if ($isbn !== '') {
+            $found = $lib->findByIsbn($isbn);
+
+            if (! $found) {
+                return back()->with('toast', 'ISBN "'.$isbn.'" tidak ditemukan di katalog.');
+            }
+
+            $book = (int) $found['id'];
+        }
 
         if ($who === '' || ! $lib->book($book) || $lib->out($book)) {
             return back()->with('toast', 'Isi nama anggota dan pilih buku yang tersedia');
+        }
+
+        // Anggota nonaktif/ditangguhkan tidak boleh bertransaksi walau namanya
+        // masih muncul pada pilihan formulir.
+        if (UserDirectory::available()) {
+            $member = User::where('name', $who)->where('role_id', UserDirectory::roleId('member'))->first();
+
+            if ($member && $member->status !== 'active') {
+                $label = $member->status === 'suspended' ? 'Ditangguhkan' : 'Nonaktif';
+
+                return back()->with('toast', $who.' berstatus '.$label.' — peminjaman ditolak.');
+            }
         }
 
         // Satu anggota tidak boleh memegang dua salinan judul yang sama.
@@ -364,10 +388,10 @@ class DashboardController extends Controller
         }
 
         $trx = $lib->lend($who, $book);
-        // Bila peminjaman ini memenuhi reservasi yang menunggu, tutup reservasinya.
+        // Bila peminjaman ini memenuhi reservasi yang menunggu, tandai selesai.
         $hadReservation = $lib->hasReservation($book, $who);
         if ($hadReservation) {
-            $lib->cancelReservation($book, $who);
+            $lib->updateReservationFor($book, $who, 'completed', ['completed_at' => now()->timestamp]);
         }
         $lib->save();
 
@@ -427,7 +451,13 @@ class DashboardController extends Controller
                 return back()->with('toast', 'Pilih anggota dan judul yang akan dikembalikan.');
             }
 
-            $result = $lib->returnNow($book, $who, 'Tunai', (string) $request->input('condition', 'baik'));
+            $result = $lib->returnNow($book, $who, 'Tunai', (string) $request->input('condition', 'baik'), $request->filled('paid') ? (int) $request->input('paid') : null);
+
+            $replacement = trim((string) $request->input('replacement_code', ''));
+            if ($result['ok'] && $replacement !== '') {
+                $lib->attachReplacement($book, $who, $replacement);
+            }
+
             $lib->save();
 
             return back()->with('toast', $result['ok']
@@ -458,7 +488,7 @@ class DashboardController extends Controller
         $trx = $lib->lend($who, $book);
         $hadReservation = $lib->hasReservation($book, $who);
         if ($hadReservation) {
-            $lib->cancelReservation($book, $who);
+            $lib->updateReservationFor($book, $who, 'completed', ['completed_at' => now()->timestamp]);
         }
         $lib->save();
 
@@ -489,11 +519,18 @@ class DashboardController extends Controller
             'b' => 'required|integer',
             'w' => 'required|string|max:120',
             'method' => 'nullable|in:QRIS,Tunai',
-            'condition' => 'nullable|in:baik,rusak_ringan,rusak_berat',
+            'condition' => 'nullable|in:baik,rusak_ringan,rusak_berat,hilang',
+            'replacement_code' => 'nullable|string|max:80',
+            'paid' => 'nullable|integer|min:0|max:10000000',
         ]);
 
         $lib = Library::load();
-        $result = $lib->verifyDrop((int) $data['b'], trim($data['w']), $data['method'] ?? 'Tunai', $data['condition'] ?? 'baik');
+        $result = $lib->verifyDrop((int) $data['b'], trim($data['w']), $data['method'] ?? 'Tunai', $data['condition'] ?? 'baik', isset($data['paid']) ? (int) $data['paid'] : null);
+
+        if (! empty($data['replacement_code'])) {
+            $lib->attachReplacement((int) $data['b'], trim($data['w']), $data['replacement_code']);
+        }
+
         $lib->save();
 
         return back()->with('toast', $result['message']);
@@ -830,20 +867,34 @@ class DashboardController extends Controller
             'a' => 'required|string|min:2|max:160',
             'c' => 'nullable|string|max:80',
             's' => 'nullable|string|max:80',
+            'sub' => 'nullable|string|max:80',
+            'desc' => 'nullable|string|max:1000',
             'isbn' => 'nullable|string|max:40',
             'ddc' => 'nullable|string|max:20',
             'year' => 'nullable|integer|min:0|max:2100',
             'publisher' => 'nullable|string|max:120',
             'copies' => 'nullable|integer|min:1|max:999',
+            'cover_file' => 'nullable|image|mimes:jpg,jpeg,png|max:4096',
         ], [
             't.required' => 'Judul buku wajib diisi.',
             'a.required' => 'Pengarang wajib diisi.',
         ]);
 
         $lib = Library::load();
+        $cover = '';
+
+        if ($request->hasFile('cover_file')) {
+            $extension = $request->file('cover_file')->getClientOriginalExtension() ?: 'jpg';
+            $cover = Str::slug(trim($data['t'])).'.'.$extension;
+            $request->file('cover_file')->move(public_path('foto'), $cover);
+        }
+
         $lib->addBook(trim($data['t']), trim($data['a']), [
             'c' => trim((string) ($data['c'] ?? '')) ?: 'Fiksi & Sastra',
             's' => trim((string) ($data['s'] ?? '')) ?: 'Rak Baru',
+            'sub' => trim((string) ($data['sub'] ?? '')),
+            'desc' => trim((string) ($data['desc'] ?? '')),
+            'cover' => $cover,
             'isbn' => trim((string) ($data['isbn'] ?? '')),
             'ddc' => trim((string) ($data['ddc'] ?? '')),
             'year' => (int) ($data['year'] ?? 0),
@@ -872,6 +923,24 @@ class DashboardController extends Controller
         $lib->save();
 
         return back()->with('toast', 'Jumlah eksemplar diperbarui menjadi '.$data['copies'].'.');
+    }
+
+    /** Ubah nomor inventaris/barcode satu eksemplar (harus unik). */
+    public function updateInventoryCode(Request $request, int $book)
+    {
+        $data = $request->validate([
+            'old_barcode' => 'required|string|max:80',
+            'new_barcode' => 'required|string|max:80',
+        ]);
+
+        $lib = Library::load();
+        $result = $lib->updateInventoryCode($book, $data['old_barcode'], $data['new_barcode']);
+
+        if ($result['ok']) {
+            $lib->save();
+        }
+
+        return back()->with('toast', $result['message']);
     }
 
     /** Ekspor katalog koleksi sebagai CSV. */

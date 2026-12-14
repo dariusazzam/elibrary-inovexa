@@ -56,12 +56,14 @@ class MemberAccessTest extends TestCase
 
     public function test_member_can_renew_their_loan_once(): void
     {
+        $dueDate = now()->startOfDay()->addDays(3);
+
         $library = new Library;
         $library->loans = [[
             'id' => 99,
             'b' => 1,
             'w' => 'Herdman',
-            'd' => '2026-12-10',
+            'd' => $dueDate->toDateString(),
             'borrowed_at' => '01 Dec 2026',
             'fine_waived' => false,
         ]];
@@ -73,7 +75,7 @@ class MemberAccessTest extends TestCase
         $response->assertSessionHas('toast', 'Masa pinjam berhasil diperpanjang');
 
         $savedLibrary = Library::load();
-        $this->assertSame('2026-12-17', $savedLibrary->loans[0]['d']);
+        $this->assertSame($dueDate->copy()->addDays(7)->toDateString(), $savedLibrary->loans[0]['d']);
         $this->assertArrayHasKey('renewed_at', $savedLibrary->loans[0]);
     }
 
@@ -259,8 +261,13 @@ class MemberAccessTest extends TestCase
         $response->assertSessionHas('toast', 'Reservasi berhasil dibatalkan');
 
         $savedLibrary = Library::load();
-        $this->assertCount(1, $savedLibrary->resv);
-        $this->assertSame(31, $savedLibrary->resv[0]['id']);
+        $this->assertCount(2, $savedLibrary->resv);
+
+        $cancelled = collect($savedLibrary->resv)->firstWhere('id', 30);
+        $other = collect($savedLibrary->resv)->firstWhere('id', 31);
+
+        $this->assertSame('cancelled', $cancelled['status']);
+        $this->assertArrayNotHasKey('status', $other);
     }
 
     public function test_member_catalog_search_matches_author_publisher_and_isbn(): void

@@ -267,8 +267,11 @@
                 {{-- Baris Avatar Profil & Aksi Foto --}}
                 <div class="profile-avatar-row">
                     <div class="profile-avatar-lockup">
-                        <div class="profile-avatar-large" id="avatarPreviewContainer">
-                            <span class="profile-avatar-initial" id="avatarInitial">{{ $cardInitial }}</span>
+                        <div class="profile-avatar-large" id="avatarPreviewContainer" style="position:relative;overflow:hidden">
+                            <span id="avatarDefaultPhoto" aria-label="Foto profil default" style="position:absolute;inset:0;display:grid;place-items:center;border-radius:inherit;background:#e2e8f0;color:#94a3b8">
+                                <svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
+                            </span>
+                            <span class="profile-avatar-initial" id="avatarInitial" style="display:none">{{ $cardInitial }}</span>
                             <button type="button" class="avatar-camera-btn" onclick="document.getElementById('avatarFileInput').click()" title="Unggah Foto Baru">
                                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#334155" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                     <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
@@ -834,7 +837,9 @@ function previewAvatarImage(input) {
         reader.onload = function(e) {
             const container = document.getElementById('avatarPreviewContainer');
             const initial = document.getElementById('avatarInitial');
+            const fallback = document.getElementById('avatarDefaultPhoto');
             if (initial) initial.style.display = 'none';
+            if (fallback) fallback.style.display = 'none';
             container.style.backgroundImage = 'url(' + e.target.result + ')';
             container.style.backgroundSize = 'cover';
             container.style.backgroundPosition = 'center';
@@ -847,11 +852,13 @@ function previewAvatarImage(input) {
 function resetAvatarImage() {
     const container = document.getElementById('avatarPreviewContainer');
     const initial = document.getElementById('avatarInitial');
+    const fallback = document.getElementById('avatarDefaultPhoto');
     container.style.backgroundImage = 'none';
-    if (initial) initial.style.display = 'block';
+    if (initial) initial.style.display = 'none';
+    if (fallback) fallback.style.display = 'grid';
     const input = document.getElementById('avatarFileInput');
     if (input) input.value = '';
-    toast('Foto profil dihapus, menggunakan avatar inisial.');
+    toast('Foto profil dihapus, menggunakan foto default.');
 }
 
 function handlePinChange(e) {

@@ -7,6 +7,7 @@ use App\Models\Category;
 use App\Models\Loan;
 use App\Models\Reservation;
 use App\Models\User;
+use App\Support\Library;
 use App\Support\UserDirectory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
@@ -569,5 +570,36 @@ class RoleIntegrationRevisionTest extends TestCase
             ->assertSee('STATUS AKUN', false)
             ->assertSee('AKSI')
             ->assertSee('Jl. Pemuda No. 88');
+    }
+
+    public function test_14_suspended_member_cannot_borrow_books(): void
+    {
+        $this->loginAsRole('super', 'ariupgris@inovexa.id', 'super123');
+
+        $this->post('/super/member/register', [
+            'name' => 'Anggota Suspend',
+            'nia' => 'MBR-2026-990',
+            'email' => 'suspend.member@inovexa.id',
+            'category' => 'umum',
+            'password' => 'suspend123',
+        ])->assertRedirect('/dashboard/mem');
+
+        $this->post('/super/member/MBR-2026-990/toggle');
+        $this->post('/keluar');
+
+        $this->loginAsRole('admin', 'budi.santoso@inovexa.id', 'admin123')->assertRedirect('/dashboard');
+
+        $lib = Library::load();
+        $bookId = (int) $lib->books[0]['id'];
+        $loansBefore = count($lib->loans);
+
+        $response = $this->post('/sirkulasi', [
+            'w' => 'Anggota Suspend',
+            'b' => $bookId,
+        ]);
+
+        $response->assertRedirect();
+        $response->assertSessionHas('toast', fn ($message): bool => str_contains((string) $message, 'Ditangguhkan'));
+        $this->assertCount($loansBefore, Library::load()->loans);
     }
 }

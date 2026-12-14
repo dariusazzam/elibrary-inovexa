@@ -15,9 +15,16 @@
         <span style="background:#059669;color:#fff;font-size:9px;padding:2px 6px;border-radius:4px;font-weight:700">NFC ACTIVE</span>
     </div>
     <div style="font-size:9px;color:#a9cbb7;margin-bottom:2px">KARTU IDENTITAS ANGGOTA DIGITAL</div>
-    <div style="font-size:10px;color:#cbd5e1;margin-bottom:6px">NAMA LENGKAP PEMUSTAKA</div>
-    <div style="font-size:14px;font-weight:800;margin-bottom:2px">{{ $m['name'] }}</div>
-    <div style="font-size:10px;color:#cbd5e1;margin-bottom:12px">NIA: {{ $m['id'] }}</div>
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px">
+        <span aria-label="Foto profil default" style="width:38px;height:38px;border-radius:50%;background:#e2e8f0;color:#64748b;display:grid;place-items:center;flex-shrink:0">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
+        </span>
+        <div>
+            <div style="font-size:10px;color:#cbd5e1;margin-bottom:1px">NAMA LENGKAP PEMUSTAKA</div>
+            <div style="font-size:14px;font-weight:800">{{ $m['name'] }}</div>
+            <div style="font-size:10px;color:#cbd5e1">NIA: {{ $m['id'] }}</div>
+        </div>
+    </div>
     <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:10px">
         <div>
             <span style="font-size:8.5px;color:#94a3b8;display:block">BERLAKU HINGGA</span>

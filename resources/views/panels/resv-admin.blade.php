@@ -189,7 +189,7 @@
             <div id="resv-empty" style="display:none;padding:18px;text-align:center;color:var(--m);font-size:8px">Tidak ada reservasi yang cocok dengan filter.</div>
             <div style="padding:7px 9px;background:#f8fafc;font-size:7px;color:var(--m)">Menampilkan <b id="resv-count">{{ count($board) }}</b> dari {{ count($board) }} reservasi aktif</div>
         </div>
-        <div style="margin-top:10px;background:#fff;border:1px solid var(--ln);border-left:3px solid #f59e0b;border-radius:7px;padding:9px;font-size:8px;color:var(--m)"><b style="color:var(--t)">Pedoman Reservasi &amp; Smart Locker</b><br>Reservasi yang tidak diambil dalam 2 x 24 jam akan dibatalkan otomatis dan buku kembali ke antrean berikutnya.</div>
+        <div style="margin-top:10px;background:#fff;border:1px solid var(--ln);border-left:3px solid #f59e0b;border-radius:7px;padding:9px;font-size:8px;color:var(--m)"><b style="color:var(--t)">Pedoman Reservasi &amp; Smart Locker</b><br>Reservasi yang tidak diambil dalam 24 jam akan dibatalkan otomatis dan buku kembali ke antrean berikutnya.</div>
     </div>
 
     <aside class="member-management-detail reservation-detail-panel" style="height:fit-content">
